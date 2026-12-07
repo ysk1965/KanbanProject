@@ -50,8 +50,19 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import type { Feature, Milestone, MindMapDocument, Task } from '../types';
+import type {
+  BoardWebSocketEvent,
+  Feature,
+  Milestone,
+  MindMapDocument,
+  MindMapEdge,
+  MindMapNode,
+  Task,
+} from '../types';
 import { mindMapAPI } from '../utils/api';
+import { wsManager } from '../utils/websocket';
+import { CLIENT_ID } from '../utils/clientId';
+import { mergeMindMapDocs, mindMapDocKey } from '../utils/mindMapMerge';
 import { getAssigneeHex, getInitials } from '../utils/assigneeColor';
 import { MILESTONE_PALETTE } from '../utils/milestoneColor';
 import { compareFeatureOrder } from '../utils/taskOrder';
@@ -586,9 +597,46 @@ const MemoNode = memo(function MemoNode({ id, data, selected, width, height }: N
 
 const nodeTypes = { feature: FeatureNode, memo: MemoNode };
 
+// 아직 이 화면의 피처 목록에 없는 피처를 가리키는 노드(+닿는 엣지).
+// 렌더하지 않지만 저장 문서에는 그대로 실어 보낸다 — 피처 목록이 늦게 도착했거나(캐시/실시간 순서)
+// 다른 사람이 막 만든 피처의 노드를, 내 저장이 지워버리지 않게 하기 위함.
+// 피처가 목록에 나타나면 일반 노드로 승격된다.
+interface MindMapOrphans {
+  nodes: MindMapNode[];
+  edges: MindMapEdge[];
+}
+const NO_ORPHANS: MindMapOrphans = { nodes: [], edges: [] };
+
 // 직렬화: RF nodes/edges → 저장 문서
 // nodes/edges에는 저장 대상(feature/memo)만 전달한다 (파생 Task 노드 제외).
-function serialize(nodes: Node[], edges: Edge[], expandedFeatures: Set<string>): MindMapDocument {
+function serialize(
+  nodes: Node[],
+  edges: Edge[],
+  expandedFeatures: Set<string>,
+  orphans: MindMapOrphans = NO_ORPHANS,
+): MindMapDocument {
+  const doc = serializeLive(nodes, edges, expandedFeatures);
+  if (orphans.nodes.length === 0 && orphans.edges.length === 0) return doc;
+  const nodeIds = new Set([...doc.nodes, ...orphans.nodes].map((n) => n.id));
+  const edgeIds = new Set(doc.edges.map((e) => e.id));
+  return {
+    ...doc,
+    nodes: [...doc.nodes, ...orphans.nodes],
+    edges: [
+      ...doc.edges,
+      // 상대 노드가 내 쪽에서 지워졌으면 그 엣지는 버린다
+      ...orphans.edges.filter(
+        (e) => !edgeIds.has(e.id) && nodeIds.has(e.source) && nodeIds.has(e.target),
+      ),
+    ],
+  };
+}
+
+function serializeLive(
+  nodes: Node[],
+  edges: Edge[],
+  expandedFeatures: Set<string>,
+): MindMapDocument {
   return {
     expanded_features: [...expandedFeatures],
     nodes: nodes.map((n) => {
@@ -624,17 +672,24 @@ function serialize(nodes: Node[], edges: Edge[], expandedFeatures: Set<string>):
   };
 }
 
-// 역직렬화 + orphan prune
+// 역직렬화. 피처 목록에 없는 피처 노드는 버리지 않고 orphans 로 분리한다 (MindMapOrphans 참고).
 function deserialize(
   doc: MindMapDocument,
   featuresById: Map<string, Feature>,
-): { nodes: Node[]; edges: Edge[]; expandedFeatures: Set<string> } {
+): { nodes: Node[]; edges: Edge[]; expandedFeatures: Set<string>; orphans: MindMapOrphans } {
   const validNodes: Node[] = [];
   const keptIds = new Set<string>();
+  const orphanNodes: MindMapNode[] = [];
+  const orphanIds = new Set<string>();
   for (const n of doc.nodes || []) {
     const locked = !!n.locked;
     if (n.kind === 'feature') {
-      if (!n.feature_id || !featuresById.has(n.feature_id)) continue; // 삭제된 피쳐 prune
+      if (!n.feature_id) continue; // 손상된 노드
+      if (!featuresById.has(n.feature_id)) {
+        orphanNodes.push(n);
+        orphanIds.add(n.id);
+        continue;
+      }
       validNodes.push({
         id: n.id,
         type: 'feature',
@@ -655,20 +710,46 @@ function deserialize(
     }
     keptIds.add(n.id);
   }
-  const validEdges: Edge[] = (doc.edges || [])
-    .filter((e) => keptIds.has(e.source) && keptIds.has(e.target))
-    .map((e) => ({
-      id: e.id,
-      source: e.source,
-      target: e.target,
-      sourceHandle: e.source_handle ?? undefined,
-      targetHandle: e.target_handle ?? undefined,
-    }));
-  // 펼침 상태: 존재하는 Feature id만 유지 (삭제된 피쳐 prune)
-  const expandedFeatures = new Set<string>(
-    (doc.expanded_features || []).filter((fid) => featuresById.has(fid)),
-  );
-  return { nodes: validNodes, edges: validEdges, expandedFeatures };
+  const validEdges: Edge[] = [];
+  const orphanEdges: MindMapEdge[] = [];
+  for (const e of doc.edges || []) {
+    if (keptIds.has(e.source) && keptIds.has(e.target)) {
+      validEdges.push({
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        sourceHandle: e.source_handle ?? undefined,
+        targetHandle: e.target_handle ?? undefined,
+      });
+    } else if (
+      (keptIds.has(e.source) || orphanIds.has(e.source)) &&
+      (keptIds.has(e.target) || orphanIds.has(e.target))
+    ) {
+      orphanEdges.push({
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        source_handle: e.source_handle ?? null,
+        target_handle: e.target_handle ?? null,
+      });
+    }
+  }
+  const expandedFeatures = new Set<string>(doc.expanded_features || []);
+  return {
+    nodes: validNodes,
+    edges: validEdges,
+    expandedFeatures,
+    orphans:
+      orphanNodes.length || orphanEdges.length
+        ? { nodes: orphanNodes, edges: orphanEdges }
+        : NO_ORPHANS,
+  };
+}
+
+// 서버 문서를 이 화면이 직렬화하는 모양으로 정규화 (병합 기준본 비교용)
+function normalizeDoc(doc: MindMapDocument, featuresById: Map<string, Feature>): MindMapDocument {
+  const d = deserialize(doc, featuresById);
+  return serialize(d.nodes, d.edges, d.expandedFeatures, d.orphans);
 }
 
 // ────────────────────────────────────────────────────────────
@@ -726,8 +807,16 @@ function MindMapCanvas({
   } | null>(null);
 
   const loadedRef = useRef(false);
+  // 서버와 마지막으로 맞춘 문서의 비교 키 (mindMapDocKey) — 이것과 같으면 저장할 게 없다
   const lastSavedRef = useRef<string>('');
+  // 현재 화면 상태의 저장 문서 (JSON)
   const latestDocRef = useRef<string>('');
+  // 동시 편집 덮어쓰기 방지: 마지막으로 맞춘 서버 revision 과 그때의 문서(3-way 병합 기준본)
+  const revisionRef = useRef<number | null>(null);
+  const baseDocRef = useRef<MindMapDocument>({ nodes: [], edges: [], expanded_features: [] });
+  // 저장/동기화 직렬 실행 큐 — 동시에 여러 PUT 이 같은 base_revision 으로 나가지 않게
+  const syncChainRef = useRef<Promise<void>>(Promise.resolve());
+  const [orphans, setOrphans] = useState<MindMapOrphans>(NO_ORPHANS);
 
   const featuresById = useMemo(() => {
     const map = new Map<string, Feature>();
@@ -747,6 +836,75 @@ function MindMapCanvas({
     return map;
   }, [tasks]);
 
+  const featuresByIdRef = useRef(featuresById);
+  featuresByIdRef.current = featuresById;
+
+  // 서버 문서를 화면 상태로 반영
+  const applyDoc = useCallback(
+    (doc: MindMapDocument) => {
+      const d = deserialize(doc, featuresByIdRef.current);
+      // 실시간 병합으로 다시 그릴 때 선택·측정 크기는 유지 (선택이 풀리거나 깜빡이지 않게)
+      setNodes((prev) => {
+        const prevById = new Map(prev.map((n) => [n.id, n]));
+        return d.nodes.map((n) => {
+          const p = prevById.get(n.id);
+          return p ? { ...n, selected: p.selected, measured: p.measured } : n;
+        });
+      });
+      setEdges(d.edges);
+      setExpandedFeatures(d.expandedFeatures);
+      setOrphans(d.orphans);
+      return serialize(d.nodes, d.edges, d.expandedFeatures, d.orphans);
+    },
+    [setNodes, setEdges],
+  );
+
+  // 서버 기준본 갱신 (revision + 병합 기준 문서 + 저장 비교 키)
+  const markSynced = useCallback((doc: MindMapDocument, revision: number | undefined) => {
+    revisionRef.current = typeof revision === 'number' ? revision : null;
+    baseDocRef.current = doc;
+    lastSavedRef.current = mindMapDocKey(doc);
+  }, []);
+
+  // 최신본을 받아 내 미저장 변경분과 3-way 병합. 병합 결과가 서버본과 다르면 autosave 가 재저장한다.
+  const resync = useCallback(async () => {
+    const remoteRaw = await mindMapAPI.get(boardId);
+    const remote = normalizeDoc(remoteRaw || { nodes: [], edges: [] }, featuresByIdRef.current);
+    const local = latestDocRef.current
+      ? (JSON.parse(latestDocRef.current) as MindMapDocument)
+      : baseDocRef.current;
+    const merged = mergeMindMapDocs(baseDocRef.current, local, remote);
+    markSynced(remote, remoteRaw?.revision);
+    if (mindMapDocKey(merged) !== mindMapDocKey(local)) {
+      latestDocRef.current = JSON.stringify(applyDoc(merged));
+    }
+    // 병합 결과에 서버에 없는 내 변경분이 남아 있으면 재저장 (화면 상태가 안 바뀌면 autosave 가 안 돌기 때문)
+    if (canEdit && mindMapDocKey(merged) !== lastSavedRef.current) {
+      saveAgainRef.current?.();
+    }
+  }, [boardId, canEdit, applyDoc, markSynced]);
+
+  const enqueueSync = useCallback((task: () => Promise<void>) => {
+    syncChainRef.current = syncChainRef.current.then(task).catch(() => {});
+  }, []);
+  // resync ↔ saveLatest 순환 참조를 ref 로 끊는다
+  const saveAgainRef = useRef<(() => void) | null>(null);
+
+  // 현재 화면 상태 저장. 다른 사람이 먼저 저장했으면(409) 병합 후 autosave 가 다시 저장한다.
+  const saveLatest = useCallback(async () => {
+    const json = latestDocRef.current;
+    if (!json) return;
+    const doc = JSON.parse(json) as MindMapDocument;
+    if (mindMapDocKey(doc) === lastSavedRef.current) return;
+    try {
+      const res = await mindMapAPI.save(boardId, doc, revisionRef.current);
+      markSynced(doc, res?.revision);
+    } catch (err) {
+      if ((err as { status?: number })?.status === 409) await resync();
+    }
+  }, [boardId, markSynced, resync]);
+  saveAgainRef.current = () => enqueueSync(saveLatest);
+
   // 최초 로드
   useEffect(() => {
     let cancelled = false;
@@ -755,17 +913,9 @@ function MindMapCanvas({
     (loadDocument ?? (() => mindMapAPI.get(boardId)))()
       .then((doc) => {
         if (cancelled) return;
-        const {
-          nodes: n,
-          edges: e,
-          expandedFeatures: exp,
-        } = deserialize(doc || { nodes: [], edges: [] }, featuresById);
-        setNodes(n);
-        setEdges(e);
-        setExpandedFeatures(exp);
-        const json = JSON.stringify(serialize(n, e, exp));
-        lastSavedRef.current = json;
-        latestDocRef.current = json;
+        const saved = applyDoc(doc || { nodes: [], edges: [] });
+        markSynced(saved, doc?.revision);
+        latestDocRef.current = JSON.stringify(saved);
       })
       .catch(() => {
         if (!cancelled) {
@@ -786,31 +936,63 @@ function MindMapCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boardId]);
 
+  // 피처 목록에 뒤늦게 나타난 피처의 노드를 일반 노드로 승격
+  useEffect(() => {
+    if (!orphans.nodes.some((n) => n.feature_id && featuresById.has(n.feature_id))) return;
+    applyDoc(serialize(nodes, edges, expandedFeatures, orphans));
+  }, [featuresById, orphans, nodes, edges, expandedFeatures, applyDoc]);
+
+  // 실시간: 다른 탭/사용자가 저장하면 최신본을 받아 병합 (공유 페이지(loadDocument)는 제외)
+  useEffect(() => {
+    if (loadDocument || !boardId) return;
+    const sub = wsManager.subscribe(`/topic/board/${boardId}`, (message) => {
+      try {
+        const event = JSON.parse(message.body) as BoardWebSocketEvent;
+        if (event.type !== 'MINDMAP_UPDATED') return;
+        if (event.client_id && event.client_id === CLIENT_ID) return;
+        const rev = (event.data as { revision?: number } | null)?.revision;
+        if (!loadedRef.current) return; // 로드 중이면 로드 결과가 최신
+        if (typeof rev === 'number' && revisionRef.current !== null && rev <= revisionRef.current)
+          return;
+        enqueueSync(resync);
+      } catch {
+        /* ignore */
+      }
+    });
+    return () => sub.unsubscribe();
+  }, [boardId, loadDocument, enqueueSync, resync]);
+
   // 디바운스 autosave
   useEffect(() => {
     if (!loadedRef.current || !canEdit) return;
-    const doc = serialize(nodes, edges, expandedFeatures);
-    const json = JSON.stringify(doc);
-    latestDocRef.current = json;
-    if (json === lastSavedRef.current) return;
-    const timer = setTimeout(() => {
-      mindMapAPI
-        .save(boardId, doc)
-        .then(() => {
-          lastSavedRef.current = json;
-        })
-        .catch(() => {});
-    }, 1000);
+    const doc = serialize(nodes, edges, expandedFeatures, orphans);
+    latestDocRef.current = JSON.stringify(doc);
+    if (mindMapDocKey(doc) === lastSavedRef.current) return;
+    const timer = setTimeout(() => enqueueSync(saveLatest), 1000);
     return () => clearTimeout(timer);
-  }, [nodes, edges, expandedFeatures, canEdit, boardId]);
+  }, [nodes, edges, expandedFeatures, orphans, canEdit, enqueueSync, saveLatest]);
 
-  // 언마운트 시 미저장분 flush
+  // 언마운트 시 미저장분 flush (충돌 시 화면 없이 병합 후 한 번 더 저장)
   useEffect(() => {
     return () => {
-      if (canEdit && loadedRef.current && latestDocRef.current !== lastSavedRef.current) {
-        const doc = JSON.parse(latestDocRef.current) as MindMapDocument;
-        mindMapAPI.save(boardId, doc).catch(() => {});
-      }
+      if (!canEdit || !loadedRef.current || !latestDocRef.current) return;
+      const local = JSON.parse(latestDocRef.current) as MindMapDocument;
+      if (mindMapDocKey(local) === lastSavedRef.current) return;
+      const base = baseDocRef.current;
+      const features = featuresByIdRef.current;
+      syncChainRef.current
+        .then(async () => {
+          try {
+            await mindMapAPI.save(boardId, local, revisionRef.current);
+          } catch (err) {
+            if ((err as { status?: number })?.status !== 409) return;
+            const remoteRaw = await mindMapAPI.get(boardId);
+            const remote = normalizeDoc(remoteRaw || { nodes: [], edges: [] }, features);
+            const merged = mergeMindMapDocs(base, local, remote);
+            await mindMapAPI.save(boardId, merged, remoteRaw?.revision ?? null);
+          }
+        })
+        .catch(() => {});
     };
   }, [boardId, canEdit]);
 

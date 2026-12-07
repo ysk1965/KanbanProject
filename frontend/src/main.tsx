@@ -7,6 +7,9 @@ import { Capacitor } from '@capacitor/core';
 import App from './app/App.tsx';
 import './styles/index.css';
 import './app/i18n';
+import { installArrowShortcut } from './app/utils/arrowShortcut';
+
+installArrowShortcut();
 
 const isNativePlatform = Capacitor.isNativePlatform();
 

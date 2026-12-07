@@ -82,6 +82,12 @@ public enum BoardEventType {
     NOTE_COMMENT_RESOLVED,
     NOTE_COMMENT_REACTION_TOGGLED,
 
+    // Mind map events (data: { revision })
+    MINDMAP_UPDATED,
+
+    // Issue report events (data: { open_count }) — 제보함 배지/목록 갱신
+    ISSUE_REPORT_CHANGED,
+
     // Inquiry events (global user-level, not board-scoped)
     INQUIRY_REPLIED
 }

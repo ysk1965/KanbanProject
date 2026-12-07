@@ -1,4 +1,5 @@
 import { decRef, encRef, refLong, refShort, tailRef, type Ref } from './bibleRefs';
+import { tailArrow } from '../../../utils/arrowShortcut';
 import { esc, uid } from './sermonTypes';
 import { getBible, verses } from './useBible';
 
@@ -123,15 +124,6 @@ function closestEl(n: Node | null, sel: string): HTMLElement | null {
   if (!n) return null;
   const el = n.nodeType === 3 ? n.parentElement : (n as HTMLElement);
   return el && el.closest ? el.closest<HTMLElement>(sel) : null;
-}
-
-/** 커서 앞 글자가 화살표 단축(`->` `<-` `←>` `=>`)으로 끝나면 바꿀 길이와 화살표 */
-export function tailArrow(before: string): { len: number; arrow: string } | null {
-  if (before.endsWith('←>')) return { len: 2, arrow: '↔' };
-  if (before.endsWith('->')) return { len: 2, arrow: '→' };
-  if (before.endsWith('=>')) return { len: 2, arrow: '⇒' };
-  if (before.endsWith('<-')) return { len: 2, arrow: '←' };
-  return null;
 }
 
 export class EditorCore {

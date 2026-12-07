@@ -5,16 +5,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kanban.domain.integration.slack.SlackEventLog;
 import com.kanban.domain.integration.slack.SlackEventLogRepository;
 import com.kanban.domain.integration.slack.SlackInstallationRepository;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.util.Map;
 
 @Slf4j
 @Service
@@ -24,6 +23,7 @@ public class SlackEventService {
     private final SlackEventLogRepository eventLogRepository;
     private final SlackInstallationRepository installationRepository;
     private final SlackMentionChecklistService mentionChecklistService;
+    private final SlackIssueReportService issueReportService;
     private final ObjectMapper objectMapper;
 
     /**
@@ -91,24 +91,28 @@ public class SlackEventService {
 
     private void handleAppUninstalled(Map<String, Object> payload) {
         String teamId = String.valueOf(payload.get("team_id"));
-        installationRepository.findActiveByTeamId(teamId)
-                .forEach(installation -> {
-                    installation.deactivate();
-                    log.info("Slack App uninstalled for team {}, deactivated installation {}", teamId, installation.getId());
-                });
+        installationRepository.findActiveByTeamId(teamId).forEach(installation -> {
+            installation.deactivate();
+            log.info("Slack App uninstalled for team {}, deactivated installation {}", teamId, installation.getId());
+        });
     }
 
     private void handleTokensRevoked(Map<String, Object> payload) {
         String teamId = String.valueOf(payload.get("team_id"));
-        installationRepository.findActiveByTeamId(teamId)
-                .forEach(installation -> {
-                    installation.deactivate();
-                    log.info("Slack tokens revoked for team {}, deactivated installation {}", teamId, installation.getId());
-                });
+        installationRepository.findActiveByTeamId(teamId).forEach(installation -> {
+            installation.deactivate();
+            log.info("Slack tokens revoked for team {}, deactivated installation {}", teamId, installation.getId());
+        });
     }
 
     private void handleReactionAdded(Map<String, Object> event, Map<String, Object> payload) {
         String reaction = String.valueOf(event.get("reaction"));
+
+        // 🎫 → 그 메시지를 보드 제보함에 담는다
+        if (SlackIssueReportService.TICKET_REACTION.equals(reaction)) {
+            issueReportService.handleTicketReaction(event, payload);
+            return;
+        }
 
         // Only handle white_check_mark for completing items
         if (!"white_check_mark".equals(reaction)) {
@@ -123,8 +127,11 @@ public class SlackEventService {
         String messageTs = String.valueOf(item.get("ts"));
         String channel = String.valueOf(item.get("channel"));
 
-        log.info("Reaction {} added to message {} in channel {} - will process in future phase",
-                reaction, messageTs, channel);
+        log.info(
+                "Reaction {} added to message {} in channel {} - will process in future phase",
+                reaction,
+                messageTs,
+                channel);
         // TODO: Phase 2+ - Fetch message metadata, resolve entity, toggle completion
     }
 

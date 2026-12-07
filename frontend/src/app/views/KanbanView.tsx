@@ -10,7 +10,7 @@ import {
   RefObject,
 } from 'react';
 import { motion } from 'framer-motion';
-import { Eye, Plus, GripVertical, Diamond, Loader2 } from 'lucide-react';
+import { Eye, Plus, GripVertical, Diamond, Loader2, Inbox } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   DndContext,
@@ -55,13 +55,17 @@ import {
 } from '../components/ui/dropdown-menu';
 import { blockService } from '../utils/services';
 import { jiraAPI } from '../utils/api';
+import { useIssueReports } from '../hooks/useIssueReports';
+import { IssueReportInbox } from '../components/issuereport/IssueReportInbox';
+import { QuickReportModal } from '../components/issuereport/QuickReportModal';
+import { ReportTray } from '../components/issuereport/ReportTray';
 
 /**
  * 칸반 탭 안의 형제 화면. 셋 다 컬럼 축·데이터 스코프가 서로 달라 "뷰 전환"이 아니라
  * 화면 전환이다 — 스프린트(스프린트 스코프) · 블록 보드(보드 스코프, 블록 관리)
- * · JIRA(보드 스코프, 진행 단계 축).
+ * · JIRA(보드 스코프, 진행 단계 축) · 제보함(태스크가 되기 전 대기 칸, 관리자가 분류).
  */
-type BoardMode = 'sprint' | 'blocks' | 'jira';
+type BoardMode = 'sprint' | 'blocks' | 'jira' | 'reports';
 
 interface KanbanViewProps {
   boardId: string;
@@ -190,7 +194,7 @@ export const KanbanView = memo(function KanbanView({
   const [boardMode, setBoardModeState] = useState<BoardMode>(() => {
     if (typeof window === 'undefined') return 'sprint';
     const saved = localStorage.getItem(`kanbanBoardMode:${boardId}`);
-    return saved === 'blocks' || saved === 'jira' ? saved : 'sprint';
+    return saved === 'blocks' || saved === 'jira' || saved === 'reports' ? saved : 'sprint';
   });
   const setBoardMode = (mode: BoardMode) => {
     setBoardModeState(mode);
@@ -235,18 +239,90 @@ export const KanbanView = memo(function KanbanView({
   // 토글 없는 블록 보드에 갇히지 않도록. 권한이 뒤늦게 도착해도 자동으로 맞춰진다.
   // JIRA도 같은 이유로 연동이 끊기거나 옵션이 꺼지면 스프린트로 되돌린다.
   const effectiveBoardMode: BoardMode =
-    boardMode === 'blocks'
-      ? isAdminOrOwner
-        ? 'blocks'
-        : 'sprint'
-      : boardMode === 'jira'
-        ? jiraVisible
-          ? 'jira'
+    boardMode === 'reports'
+      ? 'reports'
+      : boardMode === 'blocks'
+        ? isAdminOrOwner
+          ? 'blocks'
           : 'sprint'
-        : 'sprint';
+        : boardMode === 'jira'
+          ? jiraVisible
+            ? 'jira'
+            : 'sprint'
+          : 'sprint';
 
-  // 화면 선택 줄 노출 조건 — 블록 보드는 관리자 전용이지만 JIRA는 뷰어 이상이면 볼 수 있다.
-  const showBoardModeBar = isAdminOrOwner || jiraVisible;
+  // 제보함 — 탭 배지(대기 수)에 쓰이므로 제보함 화면이 아니어도 목록을 유지한다.
+  // 제보는 뷰어 이상 누구나, 분류는 관리자 이상(서버가 같은 규칙으로 막는다).
+  const issueReports = useIssueReports(boardId);
+  const [quickReportOpen, setQuickReportOpen] = useState(false);
+  // 스프린트 업무 리스트의 제보 제목 클릭 → 제보함 탭에서 그 제보를 연다
+  const [focusReportId, setFocusReportId] = useState<string | null>(null);
+  const openReport = useCallback(
+    (reportId: string) => {
+      setFocusReportId(reportId);
+      setBoardModeState('reports');
+      try {
+        localStorage.setItem(`kanbanBoardMode:${boardId}`, 'reports');
+      } catch {
+        /* noop */
+      }
+    },
+    [boardId],
+  );
+
+  const openReports = useMemo(
+    () => issueReports.reports.filter((r) => r.status === 'NEW'),
+    [issueReports.reports],
+  );
+  // 관리자에게만, 스프린트 화면에서만 업무 리스트 맨 위에 제보함 묶음을 끼운다
+  const renderReportTray = useCallback(
+    (ctx: { milestoneId: string | null; sprintId: string | null; sprintName: string | null }) => (
+      <ReportTray
+        boardId={boardId}
+        reports={openReports}
+        features={features}
+        members={boardMembersData}
+        sprintId={ctx.sprintId}
+        sprintName={ctx.sprintName}
+        milestoneId={ctx.milestoneId}
+        onUpsert={issueReports.upsert}
+        onOpenReport={openReport}
+      />
+    ),
+    [boardId, openReports, features, boardMembersData, issueReports.upsert, openReport],
+  );
+
+  // R — 빠른 제보. 입력 중·모달 열림·수정키 조합은 무시 (useKeyboardShortcuts 와 같은 가드)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyR' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const t = e.target as HTMLElement | null;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLTextAreaElement ||
+        t instanceof HTMLSelectElement ||
+        t?.isContentEditable ||
+        t?.closest('.excalidraw-bridge-container')
+      )
+        return;
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      setQuickReportOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const openTaskById = useCallback(
+    (taskId: string) => {
+      const task = tasks.find((t) => t.id === taskId);
+      if (task) onTaskClick(task);
+    },
+    [tasks, onTaskClick],
+  );
+
+  // 화면 선택 줄 — 제보함은 모두에게 보이므로 항상 선다.
+  // (블록 보드는 관리자 전용, JIRA는 연동된 보드에서 뷰어 이상)
 
   // @dnd-kit 블록 드래그 상태
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
@@ -423,74 +499,132 @@ export const KanbanView = memo(function KanbanView({
           />
           {/* 화면 선택 — 스프린트 | 블록 보드 | JIRA.
               블록 보드는 관리자 전용(블록 관리 진입점 보존), JIRA는 연동된 보드에서 뷰어 이상. */}
-          {showBoardModeBar && (
-            <div
-              className="shrink-0 flex items-center gap-1 px-4 md:px-6 pt-1 pb-2"
-              role="tablist"
-              aria-label="보드 화면"
+          <div
+            className="shrink-0 flex items-center gap-1 px-4 md:px-6 pt-1 pb-2"
+            role="tablist"
+            aria-label="보드 화면"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveBoardMode === 'sprint'}
+              onClick={() => setBoardMode('sprint')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                effectiveBoardMode === 'sprint'
+                  ? 'bg-bridge-accent/15 text-bridge-accent'
+                  : 'text-slate-400 hover:text-foreground hover:bg-foreground/5'
+              }`}
             >
+              스프린트
+            </button>
+            {isAdminOrOwner && (
               <button
                 type="button"
                 role="tab"
-                aria-selected={effectiveBoardMode === 'sprint'}
-                onClick={() => setBoardMode('sprint')}
+                aria-selected={effectiveBoardMode === 'blocks'}
+                onClick={() => setBoardMode('blocks')}
+                title="블록(상태 열) 관리용 화면입니다. 관리자에게만 보입니다."
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                  effectiveBoardMode === 'sprint'
+                  effectiveBoardMode === 'blocks'
                     ? 'bg-bridge-accent/15 text-bridge-accent'
                     : 'text-slate-400 hover:text-foreground hover:bg-foreground/5'
                 }`}
               >
-                스프린트
+                블록 보드
               </button>
-              {isAdminOrOwner && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveBoardMode === 'blocks'}
-                  onClick={() => setBoardMode('blocks')}
-                  title="블록(상태 열) 관리용 화면입니다. 관리자에게만 보입니다."
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                    effectiveBoardMode === 'blocks'
-                      ? 'bg-bridge-accent/15 text-bridge-accent'
-                      : 'text-slate-400 hover:text-foreground hover:bg-foreground/5'
-                  }`}
+            )}
+            {jiraVisible && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveBoardMode === 'jira'}
+                onClick={() => setBoardMode('jira')}
+                title={
+                  jiraFresh > 0
+                    ? `새로 들어온 JIRA 이슈 ${jiraFresh}건`
+                    : '연동된 JIRA 이슈를 진행 단계별로 봅니다. 보드 전체가 대상입니다.'
+                }
+                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  effectiveBoardMode === 'jira'
+                    ? 'bg-bridge-accent/15 text-bridge-accent'
+                    : 'text-slate-400 hover:text-foreground hover:bg-foreground/5'
+                }`}
+              >
+                <Diamond className="w-3 h-3" />
+                JIRA
+                {jiraFresh > 0 && (
+                  <span
+                    className="ml-0.5 min-w-[1.15rem] px-1 py-[1px] rounded-full text-xs font-bold tabular-nums text-center bg-bridge-accent/15 text-bridge-accent"
+                    aria-label={`새 이슈 ${jiraFresh}건`}
+                  >
+                    {jiraFresh > 99 ? '99+' : jiraFresh}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveBoardMode === 'reports'}
+              onClick={() => setBoardMode('reports')}
+              title={
+                issueReports.openCount > 0
+                  ? `처리를 기다리는 제보 ${issueReports.openCount}건`
+                  : '슬랙·보드에서 올라온 제보를 태스크로 배분합니다.'
+              }
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                effectiveBoardMode === 'reports'
+                  ? 'bg-bridge-accent/15 text-bridge-accent'
+                  : 'text-slate-400 hover:text-foreground hover:bg-foreground/5'
+              }`}
+            >
+              <Inbox className="w-3 h-3" />
+              제보함
+              {issueReports.openCount > 0 && (
+                <span
+                  className="ml-0.5 min-w-[1.15rem] px-1 py-[1px] rounded-full text-xs font-bold tabular-nums text-center bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                  aria-label={`대기 중인 제보 ${issueReports.openCount}건`}
                 >
-                  블록 보드
-                </button>
+                  {issueReports.openCount > 99 ? '99+' : issueReports.openCount}
+                </span>
               )}
-              {jiraVisible && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveBoardMode === 'jira'}
-                  onClick={() => setBoardMode('jira')}
-                  title={
-                    jiraFresh > 0
-                      ? `새로 들어온 JIRA 이슈 ${jiraFresh}건`
-                      : '연동된 JIRA 이슈를 진행 단계별로 봅니다. 보드 전체가 대상입니다.'
-                  }
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                    effectiveBoardMode === 'jira'
-                      ? 'bg-bridge-accent/15 text-bridge-accent'
-                      : 'text-slate-400 hover:text-foreground hover:bg-foreground/5'
-                  }`}
-                >
-                  <Diamond className="w-3 h-3" />
-                  JIRA
-                  {jiraFresh > 0 && (
-                    <span
-                      className="ml-0.5 min-w-[1.15rem] px-1 py-[1px] rounded-full text-xs font-bold tabular-nums text-center bg-bridge-accent/15 text-bridge-accent"
-                      aria-label={`새 이슈 ${jiraFresh}건`}
-                    >
-                      {jiraFresh > 99 ? '99+' : jiraFresh}
-                    </span>
-                  )}
-                </button>
-              )}
-            </div>
-          )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuickReportOpen(true)}
+              title="빠른 제보 (R)"
+              className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-foreground hover:bg-foreground/5 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              제보
+            </button>
+          </div>
 
-          {effectiveBoardMode !== 'blocks' ? (
+          {effectiveBoardMode === 'reports' ? (
+            <div className="flex-1 min-h-0">
+              <IssueReportInbox
+                boardId={boardId}
+                reports={issueReports.reports}
+                loading={issueReports.loading}
+                error={issueReports.error}
+                onRefresh={issueReports.refresh}
+                onUpsert={issueReports.upsert}
+                canTriage={isAdminOrOwner}
+                features={features}
+                milestones={milestones}
+                defaultMilestoneId={
+                  selectedMilestoneId !== 'all' && selectedMilestoneId !== 'none'
+                    ? selectedMilestoneId
+                    : undefined
+                }
+                members={boardMembersData}
+                tasks={tasks}
+                onOpenTask={openTaskById}
+                onOpenQuickReport={() => setQuickReportOpen(true)}
+                focusReportId={focusReportId}
+              />
+            </div>
+          ) : effectiveBoardMode !== 'blocks' ? (
             <div className="flex-1 min-h-0">
               <Suspense
                 fallback={
@@ -525,6 +659,9 @@ export const KanbanView = memo(function KanbanView({
                   features={boardFeatures}
                   memberGhost={memberGhost}
                   reviewGhost={reviewGhost}
+                  renderListExtra={
+                    isAdminOrOwner && effectiveBoardMode === 'sprint' ? renderReportTray : undefined
+                  }
                 />
               </Suspense>
             </div>
@@ -659,6 +796,12 @@ export const KanbanView = memo(function KanbanView({
           )}
         </>
       )}
+      <QuickReportModal
+        open={quickReportOpen}
+        onClose={() => setQuickReportOpen(false)}
+        boardId={boardId}
+        onCreated={issueReports.upsert}
+      />
     </main>
   );
 });

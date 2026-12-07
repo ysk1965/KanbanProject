@@ -429,6 +429,8 @@ export interface MindMapDocument {
   edges: MindMapEdge[];
   /** 펼쳐진(하위 Task 노드를 노출 중인) Feature id 목록 */
   expanded_features?: string[];
+  /** 서버 문서 revision (응답 전용, 저장 행이 없으면 0) — 동시 편집 덮어쓰기 방지용 */
+  revision?: number;
 }
 
 // ========================================
@@ -2147,6 +2149,8 @@ export type BoardEventType =
   | 'MEMBER_LEFT'
   | 'MEMBER_UPDATED'
   | 'NOTIFICATION_CREATED'
+  | 'MINDMAP_UPDATED'
+  | 'ISSUE_REPORT_CHANGED'
   | 'INQUIRY_REPLIED'
   | 'NOTE_COMMENT_CREATED'
   | 'NOTE_COMMENT_UPDATED'
@@ -3797,6 +3801,21 @@ export interface ImageVoteCreated {
   admin_token: string;
 }
 
+/** 노트별 투표 목록 항목 (보드 MEMBER 이상 전용 — 관리 토큰 포함) */
+export interface ImageVoteSummary {
+  id: string;
+  title: string;
+  token: string;
+  admin_token: string;
+  closed: boolean;
+  created_at: string;
+  closed_at?: string | null;
+  created_by_name?: string | null;
+  total_ballots: number;
+  candidate_count: number;
+  preview_image_urls: string[];
+}
+
 export interface PublicImageVoteCandidate {
   id: string;
   image_url: string;
@@ -3848,4 +3867,72 @@ export interface AdminImageVote {
   total_ballots: number;
   results: PublicImageVoteResult[];
   ballots: ImageVoteBallotDetail[];
+}
+
+// ========================================
+// Issue Report (보드 제보함)
+// ========================================
+
+export type IssueReportKind = 'BUG' | 'IMPROVEMENT' | 'QUESTION';
+export type IssueReportSeverity = 'HIGH' | 'NORMAL' | 'LOW';
+/** SNOOZED 는 기한이 지나면 서버가 NEW 로 내려준다 */
+export type IssueReportStatus = 'NEW' | 'ACCEPTED' | 'MERGED' | 'SNOOZED' | 'DECLINED';
+export type IssueReportSource = 'WEB' | 'SLACK_SHORTCUT';
+
+export interface IssueReportAttachment {
+  url: string;
+  thumbnail_url?: string;
+  content_type?: string;
+}
+
+/** Jackson non_null — 값이 없는 필드는 키째 빠진다(undefined). `=== null` 비교 금지. */
+export interface IssueReport {
+  id: string;
+  report_number: number;
+  title: string;
+  body?: string;
+  kind: IssueReportKind;
+  severity: IssueReportSeverity;
+  status: IssueReportStatus;
+  source: IssueReportSource;
+  reporter_id?: string;
+  reporter_name?: string;
+  slack_permalink?: string;
+  attachments?: IssueReportAttachment[];
+  task_id?: string;
+  task_key?: string;
+  task_title?: string;
+  triaged_by_name?: string;
+  triaged_at?: string;
+  snooze_until?: string;
+  decline_reason?: string;
+  created_at: string;
+}
+
+export interface IssueReportList {
+  reports: IssueReport[];
+  open_count: number;
+}
+
+export interface IssueReportDuplicateTask {
+  task_id: string;
+  task_key?: string;
+  title: string;
+}
+
+/** AI 추천 — 근거가 없으면 필드가 빠진다 */
+export interface IssueReportSuggestion {
+  feature_id?: string;
+  feature_title?: string;
+  assignee_id?: string;
+  assignee_name?: string;
+  duplicates: IssueReportDuplicateTask[];
+  reason?: string;
+}
+
+export interface IssueReportConvertResult {
+  report: IssueReport;
+  task_id: string;
+  task_key: string;
+  sprint_name?: string;
 }

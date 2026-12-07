@@ -7,27 +7,29 @@ import com.kanban.domain.feature.Feature;
 import com.kanban.domain.milestone.Milestone;
 import com.kanban.domain.sprint.Sprint;
 import com.kanban.domain.sprint.SprintColumn;
+import com.kanban.domain.task.event.TaskCompletionSignal;
 import com.kanban.domain.user.User;
 import jakarta.persistence.*;
-import lombok.*;
-import org.hibernate.annotations.ColumnDefault;
-import org.hibernate.annotations.SQLRestriction;
-
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import lombok.*;
+import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.SQLRestriction;
 
 @Entity
 @SQLRestriction("deleted_at IS NULL")
-@Table(name = "tasks", indexes = {
-    @Index(name = "idx_task_board_id", columnList = "board_id"),
-    @Index(name = "idx_task_feature_id", columnList = "feature_id"),
-    @Index(name = "idx_task_block_id", columnList = "block_id"),
-    @Index(name = "idx_task_board_completed", columnList = "board_id, is_completed"),
-    @Index(name = "idx_task_board_position", columnList = "board_id, position"),
-    @Index(name = "idx_tasks_sprint", columnList = "sprint_id")
-})
+@Table(
+        name = "tasks",
+        indexes = {
+            @Index(name = "idx_task_board_id", columnList = "board_id"),
+            @Index(name = "idx_task_feature_id", columnList = "feature_id"),
+            @Index(name = "idx_task_block_id", columnList = "block_id"),
+            @Index(name = "idx_task_board_completed", columnList = "board_id, is_completed"),
+            @Index(name = "idx_task_board_position", columnList = "board_id, position"),
+            @Index(name = "idx_tasks_sprint", columnList = "sprint_id")
+        })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
@@ -184,7 +186,8 @@ public class Task extends BaseTimeEntity {
         return this.deletedAt != null;
     }
 
-    public void updateInfo(String title, String description, LocalDate startDate, LocalDate dueDate, Integer estimatedMinutes) {
+    public void updateInfo(
+            String title, String description, LocalDate startDate, LocalDate dueDate, Integer estimatedMinutes) {
         if (title != null) this.title = title;
         if (description != null) this.description = description;
         this.startDate = startDate;
@@ -220,6 +223,7 @@ public class Task extends BaseTimeEntity {
             this.isCompleted = true;
             this.completedAt = LocalDateTime.now(ZoneOffset.UTC);
             this.feature.incrementCompletedTasks();
+            signalCompleted();
         }
         // Done 블록에서 다른 블록으로 이동 시 완료 해제
         else if (!newBlock.isDoneBlock() && wasCompleted) {
@@ -281,6 +285,7 @@ public class Task extends BaseTimeEntity {
         if (!this.isCompleted) {
             this.isCompleted = true;
             this.completedAt = LocalDateTime.now(ZoneOffset.UTC);
+            signalCompleted();
         }
     }
 
@@ -305,6 +310,7 @@ public class Task extends BaseTimeEntity {
         if (column != null && column.isEnd()) {
             if (this.sprintDoneAt == null) {
                 this.sprintDoneAt = LocalDateTime.now(ZoneOffset.UTC);
+                signalCompleted();
             }
         } else {
             this.sprintDoneAt = null;
@@ -316,6 +322,11 @@ public class Task extends BaseTimeEntity {
         this.sprint = null;
         this.sprintColumn = null;
         this.sprintDoneAt = null;
+    }
+
+    /** 완료 전이 신호 (커밋 뒤 TaskCompletedEvent) — 제보 슬랙 회신 등 완료에 반응하는 기능용 */
+    private void signalCompleted() {
+        TaskCompletionSignal.fire(this.id, this.board != null ? this.board.getId() : null);
     }
 
     public boolean isInSprint() {

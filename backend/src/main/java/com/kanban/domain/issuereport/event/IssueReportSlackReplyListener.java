@@ -1,0 +1,46 @@
+package com.kanban.domain.issuereport.event;
+
+import com.kanban.domain.integration.slack.SlackInstallation;
+import com.kanban.domain.integration.slack.SlackInstallationRepository;
+import com.kanban.domain.integration.slack.service.SlackApiClient;
+import com.kanban.domain.integration.slack.service.SlackOAuthService;
+import java.util.List;
+import java.util.Map;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+/** 제보 처리 결과를 원 슬랙 스레드에 답글로 남긴다 (best-effort — 실패해도 제보 처리는 유지). */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class IssueReportSlackReplyListener {
+
+    private final SlackInstallationRepository installationRepository;
+    private final SlackOAuthService slackOAuthService;
+    private final SlackApiClient slackApiClient;
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onReply(IssueReportSlackReplyEvent event) {
+        try {
+            // 같은 워크스페이스면 어느 설치든 같은 봇 토큰이다
+            List<SlackInstallation> installations = installationRepository.findActiveByTeamId(event.slackTeamId());
+            if (installations.isEmpty()) {
+                log.info("Skip issue report Slack reply: no active installation for team {}", event.slackTeamId());
+                return;
+            }
+            String botToken = slackOAuthService.decryptBotToken(installations.get(0));
+            slackApiClient.postThreadReply(
+                    botToken,
+                    event.channelId(),
+                    event.threadTs(),
+                    List.of(Map.of("type", "section", "text", Map.of("type", "mrkdwn", "text", event.mrkdwnText()))));
+        } catch (Exception e) {
+            log.warn("Issue report Slack reply failed (channel {}): {}", event.channelId(), e.getMessage());
+        }
+    }
+}

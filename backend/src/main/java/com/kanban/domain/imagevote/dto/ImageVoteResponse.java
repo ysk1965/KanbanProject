@@ -1,10 +1,9 @@
 package com.kanban.domain.imagevote.dto;
 
-import lombok.Builder;
-import lombok.Getter;
-
 import java.time.LocalDateTime;
 import java.util.List;
+import lombok.Builder;
+import lombok.Getter;
 
 public class ImageVoteResponse {
 
@@ -16,6 +15,24 @@ public class ImageVoteResponse {
         private String token;
         /** 결과 조회·종료용 관리 토큰 */
         private String adminToken;
+    }
+
+    /** 노트별 투표 목록 항목 — 보드 멤버 전용이라 관리 토큰 포함 */
+    @Getter
+    @Builder
+    public static class Summary {
+        private String id;
+        private String title;
+        private String token;
+        private String adminToken;
+        private boolean closed;
+        private LocalDateTime createdAt;
+        private LocalDateTime closedAt;
+        private String createdByName;
+        private long totalBallots;
+        private int candidateCount;
+        /** 후보 이미지 앞 3개 (썸네일) */
+        private List<String> previewImageUrls;
     }
 
     @Getter
@@ -60,6 +77,7 @@ public class ImageVoteResponse {
         private LocalDateTime closedAt;
         /** 투표용 공개 토큰 (투표 링크 재복사용) */
         private String token;
+
         private List<Candidate> candidates;
         private long totalBallots;
         private List<CandidateResult> results;

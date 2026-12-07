@@ -78,6 +78,7 @@ import { NoteBottomComments } from './NoteBottomComments';
 import { CollabPresence } from './CollabPresence';
 import { IconButton } from '../ui/IconButton';
 import { MotionModal } from '../ui/MotionModal';
+import { ImageVoteListModal } from '../vote/ImageVoteListModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { formatDateTime } from '../../utils/dateUtils';
 import { downloadPhoto } from '../../utils/nativeDownload';
@@ -1510,6 +1511,7 @@ function FlowCanvas({
   } | null>(null);
   // Top3 투표 — 버튼 클릭 시점의 선택 이미지 스냅샷
   const [voteModalOpen, setVoteModalOpen] = useState(false);
+  const [voteListOpen, setVoteListOpen] = useState(false);
   const [voteCandidates, setVoteCandidates] = useState<
     { node_id: string; image_url: string; label: string | null }[]
   >([]);
@@ -2532,6 +2534,17 @@ function FlowCanvas({
                 }}
               />
             )}
+            {boardId && !personal && !orgId && canEdit && (
+              <button
+                type="button"
+                onClick={() => setVoteListOpen(true)}
+                aria-label={t('flow.voteList', '투표 목록')}
+                title={t('flow.voteList', '투표 목록')}
+                className="p-1.5 rounded-lg text-xs transition-colors text-slate-500 hover:text-foreground hover:bg-foreground/5"
+              >
+                <Trophy size={14} />
+              </button>
+            )}
             {currentUser && (
               <button
                 onClick={() => setShowComments(!showComments)}
@@ -2826,6 +2839,14 @@ function FlowCanvas({
           noteId={note.id}
           noteTitle={note.title}
           candidates={voteCandidates}
+        />
+      )}
+      {boardId && (
+        <ImageVoteListModal
+          open={voteListOpen}
+          onClose={() => setVoteListOpen(false)}
+          boardId={boardId}
+          noteId={note.id}
         />
       )}
 

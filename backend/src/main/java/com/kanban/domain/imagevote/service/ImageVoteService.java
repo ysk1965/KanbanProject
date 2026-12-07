@@ -1,5 +1,6 @@
 package com.kanban.domain.imagevote.service;
 
+import com.kanban.domain.board.service.BoardPermissionService;
 import com.kanban.domain.imagevote.*;
 import com.kanban.domain.imagevote.dto.ImageVoteRequest;
 import com.kanban.domain.imagevote.dto.ImageVoteResponse;
@@ -9,16 +10,16 @@ import com.kanban.domain.user.User;
 import com.kanban.domain.user.UserRepository;
 import com.kanban.global.exception.BusinessException;
 import com.kanban.global.exception.ErrorCode;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -30,14 +31,16 @@ public class ImageVoteService {
     private final ImageVoteBallotRepository ballotRepository;
     private final NoteRepository noteRepository;
     private final UserRepository userRepository;
+    private final BoardPermissionService boardPermissionService;
 
     @Transactional
-    public ImageVoteResponse.Created create(String boardId, String noteId, String userId,
-                                            ImageVoteRequest.Create request) {
-        Note note = noteRepository.findByIdAndBoardId(noteId, boardId)
+    public ImageVoteResponse.Created create(
+            String boardId, String noteId, String userId, ImageVoteRequest.Create request) {
+        boardPermissionService.checkMemberOrAbove(boardId, userId);
+        Note note = noteRepository
+                .findByIdAndBoardId(noteId, boardId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOTE_NOT_FOUND));
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
+        User user = userRepository.findById(userId).orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
         ImageVote vote = imageVoteRepository.save(ImageVote.builder()
                 .note(note)
@@ -65,8 +68,55 @@ public class ImageVoteService {
                 .build();
     }
 
+    /**
+     * 노트별 투표 목록. 관리 토큰(결과 보기·종료)이 포함되므로 투표를 만들 수 있는 MEMBER 이상만.
+     */
+    public List<ImageVoteResponse.Summary> listByNote(String boardId, String noteId, String userId) {
+        boardPermissionService.checkMemberOrAbove(boardId, userId);
+        noteRepository
+                .findByIdAndBoardId(noteId, boardId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOTE_NOT_FOUND));
+
+        List<ImageVote> votes = imageVoteRepository.findByNoteIdAndBoardIdOrderByCreatedAtDesc(noteId, boardId);
+        if (votes.isEmpty()) {
+            return List.of();
+        }
+        List<String> voteIds = votes.stream().map(ImageVote::getId).toList();
+
+        Map<String, Long> ballotCounts = new HashMap<>();
+        for (Object[] row : ballotRepository.countGroupByVoteIds(voteIds)) {
+            ballotCounts.put((String) row[0], ((Number) row[1]).longValue());
+        }
+        Map<String, List<String>> imagesByVote = new HashMap<>();
+        for (ImageVoteCandidate c : candidateRepository.findByVoteIdIn(voteIds)) {
+            imagesByVote
+                    .computeIfAbsent(c.getVote().getId(), k -> new ArrayList<>())
+                    .add(c.getImageUrl());
+        }
+
+        return votes.stream()
+                .map(v -> {
+                    List<String> images = imagesByVote.getOrDefault(v.getId(), List.of());
+                    return ImageVoteResponse.Summary.builder()
+                            .id(v.getId())
+                            .title(v.getTitle())
+                            .token(v.getToken())
+                            .adminToken(v.getAdminToken())
+                            .closed(v.isClosed())
+                            .createdAt(v.getCreatedAt())
+                            .closedAt(v.getClosedAt())
+                            .createdByName(v.getCreatedBy().getName())
+                            .totalBallots(ballotCounts.getOrDefault(v.getId(), 0L))
+                            .candidateCount(images.size())
+                            .previewImageUrls(images.subList(0, Math.min(3, images.size())))
+                            .build();
+                })
+                .toList();
+    }
+
     public ImageVoteResponse.PublicVote getPublicVote(String token, String voterKey) {
-        ImageVote vote = imageVoteRepository.findByToken(token)
+        ImageVote vote = imageVoteRepository
+                .findByToken(token)
                 .orElseThrow(() -> new BusinessException(ErrorCode.IMAGE_VOTE_NOT_FOUND));
 
         List<ImageVoteCandidate> candidates = candidateRepository.findByVoteIdOrderByPositionAsc(vote.getId());
@@ -74,7 +124,8 @@ public class ImageVoteService {
 
         ImageVoteResponse.MyBallot myBallot = null;
         if (voterKey != null && !voterKey.isBlank()) {
-            myBallot = ballotRepository.findByVoteIdAndVoterKey(vote.getId(), voterKey)
+            myBallot = ballotRepository
+                    .findByVoteIdAndVoterKey(vote.getId(), voterKey)
                     .map(b -> ImageVoteResponse.MyBallot.builder()
                             .voterName(b.getVoterName())
                             .firstCandidateId(b.getFirstCandidateId())
@@ -118,7 +169,8 @@ public class ImageVoteService {
     }
 
     private ImageVote findByAdminToken(String adminToken) {
-        return imageVoteRepository.findByAdminToken(adminToken)
+        return imageVoteRepository
+                .findByAdminToken(adminToken)
                 .orElseThrow(() -> new BusinessException(ErrorCode.IMAGE_VOTE_NOT_FOUND));
     }
 
@@ -163,8 +215,8 @@ public class ImageVoteService {
     }
 
     /** 후보별 집계 — 1위 3점 · 2위 2점 · 3위 1점, 점수 내림차순 */
-    private List<ImageVoteResponse.CandidateResult> tally(List<ImageVoteCandidate> candidates,
-                                                          List<ImageVoteBallot> ballots) {
+    private List<ImageVoteResponse.CandidateResult> tally(
+            List<ImageVoteCandidate> candidates, List<ImageVoteBallot> ballots) {
         Map<String, int[]> tally = new HashMap<>(); // candidateId → [first, second, third]
         for (ImageVoteBallot b : ballots) {
             tally.computeIfAbsent(b.getFirstCandidateId(), k -> new int[3])[0]++;
@@ -189,7 +241,8 @@ public class ImageVoteService {
 
     @Transactional
     public void submitBallot(String token, ImageVoteRequest.Ballot request) {
-        ImageVote vote = imageVoteRepository.findByToken(token)
+        ImageVote vote = imageVoteRepository
+                .findByToken(token)
                 .orElseThrow(() -> new BusinessException(ErrorCode.IMAGE_VOTE_NOT_FOUND));
         if (vote.isClosed()) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "종료된 투표입니다");
@@ -203,8 +256,8 @@ public class ImageVoteService {
         if (picks.size() != 3) {
             throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE, "1·2·3위는 서로 달라야 합니다");
         }
-        Set<String> candidateIds = new HashSet<>(
-                candidateRepository.findByVoteIdOrderByPositionAsc(vote.getId()).stream()
+        Set<String> candidateIds =
+                new HashSet<>(candidateRepository.findByVoteIdOrderByPositionAsc(vote.getId()).stream()
                         .map(ImageVoteCandidate::getId)
                         .toList());
         if (!candidateIds.containsAll(picks)) {
@@ -212,7 +265,8 @@ public class ImageVoteService {
         }
 
         String voterName = request.getVoterName().trim();
-        ballotRepository.findByVoteIdAndVoterKey(vote.getId(), request.getVoterKey())
+        ballotRepository
+                .findByVoteIdAndVoterKey(vote.getId(), request.getVoterKey())
                 .ifPresentOrElse(
                         existing -> existing.updatePicks(voterName, first, second, third),
                         () -> ballotRepository.save(ImageVoteBallot.builder()

@@ -4,15 +4,14 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kanban.domain.checklist.ChecklistItem;
 import com.kanban.domain.checklist.ChecklistItemRepository;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
 
 @Slf4j
 @Service
@@ -22,6 +21,7 @@ public class SlackInteractionService {
     private final ObjectMapper objectMapper;
     private final ChecklistItemRepository checklistItemRepository;
     private final SlackMentionChecklistService mentionChecklistService;
+    private final SlackIssueReportService issueReportService;
 
     @Transactional
     @SuppressWarnings("unchecked")
@@ -38,6 +38,23 @@ public class SlackInteractionService {
                 return ResponseEntity.ok(mentionChecklistService.suggestTasks(
                         String.valueOf(payload.get("block_id")),
                         payload.get("value") != null ? String.valueOf(payload.get("value")) : ""));
+            }
+
+            // 메시지 단축키 "보드에 제보" → 모달 열기 (trigger_id 는 3초 안에 써야 한다)
+            if ("message_action".equals(type)
+                    && SlackIssueReportService.CALLBACK_SHORTCUT.equals(String.valueOf(payload.get("callback_id")))) {
+                issueReportService.handleMessageShortcut(payload);
+                return ResponseEntity.ok().build();
+            }
+
+            // 제보 모달 제출 → 제보 생성. 응답 본문으로 모달을 완료 화면으로 바꾸거나 입력 오류를 띄운다
+            if ("view_submission".equals(type)
+                    && payload.get("view") instanceof Map<?, ?> view
+                    && SlackIssueReportService.CALLBACK_SUBMIT.equals(String.valueOf(view.get("callback_id")))) {
+                Map<String, Object> response = issueReportService.handleSubmission(payload);
+                return response != null
+                        ? ResponseEntity.ok(response)
+                        : ResponseEntity.ok().build();
             }
 
             if (!"block_actions".equals(type)) {
@@ -71,7 +88,8 @@ public class SlackInteractionService {
         }
     }
 
-    private ResponseEntity<Map<String, Object>> handleMarkComplete(Map<String, Object> action, Map<String, Object> payload) {
+    private ResponseEntity<Map<String, Object>> handleMarkComplete(
+            Map<String, Object> action, Map<String, Object> payload) {
         String value = String.valueOf(action.get("value"));
         // value format: "checklist:{itemId}:{boardId}"
         String[] parts = value.split(":");
@@ -83,10 +101,11 @@ public class SlackInteractionService {
 
         Optional<ChecklistItem> itemOpt = checklistItemRepository.findById(itemId);
         if (itemOpt.isEmpty()) {
-            return ResponseEntity.ok(Map.of(
-                    "response_type", "ephemeral",
-                    "text", "\uccb4\ud06c\ub9ac\uc2a4\ud2b8 \ud56d\ubaa9\uc744 \ucc3e\uc744 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4."
-            ));
+            return ResponseEntity.ok(
+                    Map.of(
+                            "response_type", "ephemeral",
+                            "text",
+                                    "\uccb4\ud06c\ub9ac\uc2a4\ud2b8 \ud56d\ubaa9\uc744 \ucc3e\uc744 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4."));
         }
 
         ChecklistItem item = itemOpt.get();
@@ -98,9 +117,7 @@ public class SlackInteractionService {
         log.info("Checklist item {} toggled to {} via Slack interaction", itemId, statusText);
 
         return ResponseEntity.ok(Map.of(
-                "response_type", "ephemeral",
-                "text", statusEmoji + " " + item.getTitle() + " \u2192 " + statusText
-        ));
+                "response_type", "ephemeral", "text", statusEmoji + " " + item.getTitle() + " \u2192 " + statusText));
     }
 
     private String extractPayloadJson(String body) {

@@ -154,6 +154,7 @@ public enum ErrorCode {
 
     // MindMap
     MINDMAP_SHARE_NOT_FOUND(HttpStatus.NOT_FOUND, "MM001", "공유된 마인드맵을 찾을 수 없습니다"),
+    MINDMAP_REVISION_CONFLICT(HttpStatus.CONFLICT, "MM002", "다른 사람이 먼저 마인드맵을 수정했습니다"),
 
     // Sprint
     SPRINT_NOT_FOUND(HttpStatus.NOT_FOUND, "SP001", "스프린트를 찾을 수 없습니다"),
@@ -202,6 +203,12 @@ public enum ErrorCode {
     CANNOT_DELETE_ADMIN_USER(HttpStatus.BAD_REQUEST, "AD005", "관리자 계정은 삭제할 수 없습니다"),
 
     // Inquiry
+    // Issue report (보드 제보함)
+    ISSUE_REPORT_NOT_FOUND(HttpStatus.NOT_FOUND, "IR001", "제보를 찾을 수 없습니다"),
+    ISSUE_REPORT_ALREADY_TRIAGED(HttpStatus.CONFLICT, "IR002", "이미 처리된 제보입니다"),
+    ISSUE_REPORT_NOT_REOPENABLE(HttpStatus.BAD_REQUEST, "IR003", "보류·반려된 제보만 제보함으로 되돌릴 수 있습니다"),
+    ISSUE_REPORT_SUGGEST_FAILED(HttpStatus.BAD_GATEWAY, "IR004", "AI 추천을 받지 못했습니다. 잠시 후 다시 시도해 주세요"),
+
     INQUIRY_NOT_FOUND(HttpStatus.NOT_FOUND, "IQ001", "문의사항을 찾을 수 없습니다"),
     INQUIRY_ACCESS_DENIED(HttpStatus.FORBIDDEN, "IQ002", "해당 문의에 접근할 수 없습니다"),
     INQUIRY_CLOSED(HttpStatus.BAD_REQUEST, "IQ003", "종료된 문의에는 답변할 수 없습니다"),

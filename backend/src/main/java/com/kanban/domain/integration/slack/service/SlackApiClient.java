@@ -2,6 +2,8 @@ package com.kanban.domain.integration.slack.service;
 
 import com.kanban.global.exception.BusinessException;
 import com.kanban.global.exception.ErrorCode;
+import java.util.List;
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.*;
@@ -9,9 +11,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestTemplate;
-
-import java.util.List;
-import java.util.Map;
 
 @Slf4j
 @Component
@@ -24,8 +23,8 @@ public class SlackApiClient {
     /** 대용량 파일 다운로드 전용(넉넉한 read timeout). 기본 restTemplate은 빠른 API 호출용. */
     private final RestTemplate fileDownloadRestTemplate;
 
-    public SlackApiClient(RestTemplate restTemplate,
-                          @Qualifier("fileDownloadRestTemplate") RestTemplate fileDownloadRestTemplate) {
+    public SlackApiClient(
+            RestTemplate restTemplate, @Qualifier("fileDownloadRestTemplate") RestTemplate fileDownloadRestTemplate) {
         this.restTemplate = restTemplate;
         this.fileDownloadRestTemplate = fileDownloadRestTemplate;
     }
@@ -45,7 +44,8 @@ public class SlackApiClient {
         body.add("redirect_uri", redirectUri);
 
         HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<>(body, headers);
-        ResponseEntity<Map> response = restTemplate.postForEntity(SLACK_API_BASE + "/oauth.v2.access", request, Map.class);
+        ResponseEntity<Map> response =
+                restTemplate.postForEntity(SLACK_API_BASE + "/oauth.v2.access", request, Map.class);
 
         Map<String, Object> responseBody = response.getBody();
         if (responseBody == null || !Boolean.TRUE.equals(responseBody.get("ok"))) {
@@ -65,7 +65,8 @@ public class SlackApiClient {
     }
 
     @SuppressWarnings("unchecked")
-    public Map<String, Object> postMessage(String botToken, String channelId, List<Map<String, Object>> blocks, Map<String, Object> metadata) {
+    public Map<String, Object> postMessage(
+            String botToken, String channelId, List<Map<String, Object>> blocks, Map<String, Object> metadata) {
         Map<String, Object> body = new java.util.HashMap<>();
         body.put("channel", channelId);
         body.put("blocks", blocks);
@@ -84,13 +85,18 @@ public class SlackApiClient {
      * 채널이 어지럽혀지지 않을 때 쓴다. {@code threadTs}는 부모 메시지의 ts.
      */
     @SuppressWarnings("unchecked")
-    public Map<String, Object> postThreadReply(String botToken, String channelId, String threadTs, List<Map<String, Object>> blocks) {
+    public Map<String, Object> postThreadReply(
+            String botToken, String channelId, String threadTs, List<Map<String, Object>> blocks) {
         return postThreadReply(botToken, channelId, threadTs, blocks, null);
     }
 
     @SuppressWarnings("unchecked")
-    public Map<String, Object> postThreadReply(String botToken, String channelId, String threadTs,
-                                               List<Map<String, Object>> blocks, Map<String, Object> metadata) {
+    public Map<String, Object> postThreadReply(
+            String botToken,
+            String channelId,
+            String threadTs,
+            List<Map<String, Object>> blocks,
+            Map<String, Object> metadata) {
         Map<String, Object> body = new java.util.HashMap<>();
         body.put("channel", channelId);
         body.put("thread_ts", threadTs);
@@ -101,6 +107,16 @@ public class SlackApiClient {
             body.put("metadata", metadata);
         }
         return callSlackApi(botToken, "/chat.postMessage", body);
+    }
+
+    /**
+     * 모달을 연다({@code views.open}). {@code triggerId}는 단축키·버튼 인터랙션에서 받은 값으로 3초 안에만 유효하다.
+     */
+    public Map<String, Object> viewsOpen(String botToken, String triggerId, Map<String, Object> view) {
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("trigger_id", triggerId);
+        body.put("view", view);
+        return callSlackApi(botToken, "/views.open", body);
     }
 
     /**
@@ -119,8 +135,12 @@ public class SlackApiClient {
      * {@code metadata}를 다시 넘기지 않으면 원 메시지의 metadata가 유지되지 않을 수 있으니
      * 인터랙션이 의존하는 metadata는 항상 함께 넘긴다.
      */
-    public Map<String, Object> chatUpdate(String botToken, String channelId, String ts,
-                                          List<Map<String, Object>> blocks, Map<String, Object> metadata) {
+    public Map<String, Object> chatUpdate(
+            String botToken,
+            String channelId,
+            String ts,
+            List<Map<String, Object>> blocks,
+            Map<String, Object> metadata) {
         Map<String, Object> body = new java.util.HashMap<>();
         body.put("channel", channelId);
         body.put("ts", ts);
@@ -149,7 +169,8 @@ public class SlackApiClient {
      */
     @SuppressWarnings("unchecked")
     public Map<String, Object> listConversations(String botToken, String types, String cursor, int limit) {
-        String url = SLACK_API_BASE + "/conversations.list?types=" + types + "&limit=" + limit + "&exclude_archived=true";
+        String url =
+                SLACK_API_BASE + "/conversations.list?types=" + types + "&limit=" + limit + "&exclude_archived=true";
         if (cursor != null && !cursor.isBlank()) {
             url += "&cursor=" + cursor;
         }
@@ -174,9 +195,8 @@ public class SlackApiClient {
      * 봇이 그 채널에 초대돼 있어야 한다 — 없으면 Slack이 {@code missing_scope}/{@code not_in_channel}을 돌려준다.
      */
     @SuppressWarnings("unchecked")
-    public Map<String, Object> conversationsHistory(String botToken, String channelId,
-                                                    long oldestEpochSec, long latestEpochSec,
-                                                    String cursor, int limit) {
+    public Map<String, Object> conversationsHistory(
+            String botToken, String channelId, long oldestEpochSec, long latestEpochSec, String cursor, int limit) {
         String url = SLACK_API_BASE + "/conversations.history?channel=" + channelId
                 + "&oldest=" + oldestEpochSec + "&latest=" + latestEpochSec
                 + "&inclusive=false&limit=" + limit;
@@ -191,11 +211,31 @@ public class SlackApiClient {
      * {@code channels:history}/{@code groups:history} 스코프로 동작한다.
      */
     @SuppressWarnings("unchecked")
-    public Map<String, Object> conversationsReplies(String botToken, String channelId,
-                                                    String threadTs, int limit) {
-        String url = SLACK_API_BASE + "/conversations.replies?channel=" + channelId
-                + "&ts=" + threadTs + "&limit=" + limit;
+    public Map<String, Object> conversationsReplies(String botToken, String channelId, String threadTs, int limit) {
+        String url =
+                SLACK_API_BASE + "/conversations.replies?channel=" + channelId + "&ts=" + threadTs + "&limit=" + limit;
         return callSlackApiGet(botToken, url);
+    }
+
+    /**
+     * 채널의 메시지 한 건을 ts 로 정확히 읽는다(최상위 메시지만). 스레드 답글은 {@link #conversationsReplies}로 찾는다.
+     */
+    public Map<String, Object> conversationsMessage(String botToken, String channelId, String ts) {
+        String url = SLACK_API_BASE + "/conversations.history?channel=" + channelId + "&oldest=" + ts + "&latest=" + ts
+                + "&inclusive=true&limit=1";
+        return callSlackApiGet(botToken, url);
+    }
+
+    /** 메시지 퍼머링크 ({@code chat.getPermalink}). 실패하면 null. */
+    public String getPermalink(String botToken, String channelId, String ts) {
+        try {
+            Map<String, Object> res = callSlackApiGet(
+                    botToken, SLACK_API_BASE + "/chat.getPermalink?channel=" + channelId + "&message_ts=" + ts);
+            Object link = res != null ? res.get("permalink") : null;
+            return link != null ? String.valueOf(link) : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** 다운로드한 파일의 바이트와 콘텐츠 타입 */
@@ -209,7 +249,8 @@ public class SlackApiClient {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(botToken);
         HttpEntity<Void> request = new HttpEntity<>(headers);
-        ResponseEntity<byte[]> response = fileDownloadRestTemplate.exchange(urlPrivate, HttpMethod.GET, request, byte[].class);
+        ResponseEntity<byte[]> response =
+                fileDownloadRestTemplate.exchange(urlPrivate, HttpMethod.GET, request, byte[].class);
         if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
             throw new BusinessException(ErrorCode.SLACK_API_ERROR);
         }
@@ -251,7 +292,8 @@ public class SlackApiClient {
      * Exchange OAuth code for user token (Sign in with Slack)
      */
     @SuppressWarnings("unchecked")
-    public Map<String, Object> exchangeCodeForUserToken(String clientId, String clientSecret, String code, String redirectUri) {
+    public Map<String, Object> exchangeCodeForUserToken(
+            String clientId, String clientSecret, String code, String redirectUri) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
 
@@ -262,7 +304,8 @@ public class SlackApiClient {
         body.add("redirect_uri", redirectUri);
 
         HttpEntity<MultiValueMap<String, String>> request = new HttpEntity<>(body, headers);
-        ResponseEntity<Map> response = restTemplate.postForEntity(SLACK_API_BASE + "/oauth.v2.access", request, Map.class);
+        ResponseEntity<Map> response =
+                restTemplate.postForEntity(SLACK_API_BASE + "/oauth.v2.access", request, Map.class);
 
         Map<String, Object> responseBody = response.getBody();
         if (responseBody == null || !Boolean.TRUE.equals(responseBody.get("ok"))) {
@@ -304,7 +347,8 @@ public class SlackApiClient {
                 // Check for rate limiting
                 if (response.getStatusCode().value() == 429) {
                     String retryAfter = response.getHeaders().getFirst("Retry-After");
-                    long waitMs = retryAfter != null ? Long.parseLong(retryAfter) * 1000 : (long) Math.pow(2, attempt) * 1000;
+                    long waitMs =
+                            retryAfter != null ? Long.parseLong(retryAfter) * 1000 : (long) Math.pow(2, attempt) * 1000;
                     log.warn("Slack API rate limited. Retrying after {}ms (attempt {})", waitMs, attempt + 1);
                     Thread.sleep(waitMs);
                     continue;
@@ -346,7 +390,8 @@ public class SlackApiClient {
 
                 if (response.getStatusCode().value() == 429) {
                     String retryAfter = response.getHeaders().getFirst("Retry-After");
-                    long waitMs = retryAfter != null ? Long.parseLong(retryAfter) * 1000 : (long) Math.pow(2, attempt) * 1000;
+                    long waitMs =
+                            retryAfter != null ? Long.parseLong(retryAfter) * 1000 : (long) Math.pow(2, attempt) * 1000;
                     Thread.sleep(waitMs);
                     continue;
                 }

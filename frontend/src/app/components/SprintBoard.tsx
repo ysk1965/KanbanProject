@@ -131,6 +131,15 @@ interface SprintBoardProps {
    * 컬럼 줄은 `overflow-x-auto`가 y축까지 잘라내 팝오버가 못 뜨므로 인라인 변형을 받는다.
    */
   reviewGhost?: React.ReactNode;
+  /**
+   * 좌측 업무 리스트 맨 위에 끼울 묶음(제보함 등). 지금 고른 스프린트·마일스톤을 받아 그린다 —
+   * 이 컴포넌트는 묶음의 내용을 모른다.
+   */
+  renderListExtra?: (ctx: {
+    milestoneId: string | null;
+    sprintId: string | null;
+    sprintName: string | null;
+  }) => React.ReactNode;
 }
 
 /**
@@ -363,6 +372,7 @@ export function SprintBoard({
   features: boardFeatures,
   memberGhost,
   reviewGhost,
+  renderListExtra,
 }: SprintBoardProps) {
   // 미지정 폴백 = 전부 켬. 값을 모를 때 화면이 줄어드는 쪽이 더 나쁘다.
   const uiFeatures = boardFeatures ?? resolveBoardFeatures(null);
@@ -5299,6 +5309,11 @@ export function SprintBoard({
                         };
                         return (
                           <>
+                            {renderListExtra?.({
+                              milestoneId: milestoneId || null,
+                              sprintId: scopeSprintId,
+                              sprintName: selectedSprint?.name ?? null,
+                            })}
                             {renderSection('이번 스프린트', inSprintTree)}
                             {renderSection('백로그', backlogTree)}
                           </>

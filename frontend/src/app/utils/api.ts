@@ -1530,8 +1530,17 @@ export const mindMapAPI = {
   get: async (boardId: string) => {
     return apiClient.get<MindMapDocument>(`/boards/${boardId}/mindmap`);
   },
-  save: async (boardId: string, doc: MindMapDocument) => {
-    return apiClient.put<MindMapDocument>(`/boards/${boardId}/mindmap`, doc);
+  /**
+   * baseRevision: 편집 기준 revision. 서버 revision 과 다르면 409 (다른 사람이 먼저 저장함 →
+   * 최신본을 받아 병합 후 재저장). null 이면 검사 생략.
+   */
+  save: async (boardId: string, doc: MindMapDocument, baseRevision: number | null) => {
+    const { revision: _ignored, ...body } = doc;
+    void _ignored;
+    return apiClient.put<MindMapDocument>(`/boards/${boardId}/mindmap`, {
+      ...body,
+      base_revision: baseRevision,
+    });
   },
 };
 
@@ -10312,6 +10321,10 @@ export const confluenceAPI = {
 // ========================================
 
 export const imageVoteAPI = {
+  /** 노트에서 만든 투표 목록 (최신순) */
+  listByNote: (boardId: string, noteId: string): Promise<import('../types').ImageVoteSummary[]> =>
+    apiClient.get(`/boards/${boardId}/notes/${noteId}/image-votes`),
+
   create: (
     boardId: string,
     noteId: string,
@@ -10348,4 +10361,81 @@ export const imageVoteAPI = {
 
   reopen: (adminToken: string): Promise<import('../types').AdminImageVote> =>
     apiClient.post(`/public/image-votes/manage/${adminToken}/reopen`, {}, true),
+};
+
+// ========================================
+// Issue Report API (보드 제보함)
+// ========================================
+
+export const issueReportAPI = {
+  list: (boardId: string): Promise<import('../types').IssueReportList> =>
+    apiClient.get(`/boards/${boardId}/issue-reports`),
+
+  create: (
+    boardId: string,
+    data: {
+      title: string;
+      body?: string;
+      kind: import('../types').IssueReportKind;
+      severity: import('../types').IssueReportSeverity;
+      fileKeys?: string[];
+    },
+  ): Promise<import('../types').IssueReport> =>
+    apiClient.post(`/boards/${boardId}/issue-reports`, {
+      title: data.title,
+      body: data.body,
+      kind: data.kind,
+      severity: data.severity,
+      file_keys: data.fileKeys,
+    }),
+
+  convert: (
+    boardId: string,
+    reportId: string,
+    data: {
+      featureId: string;
+      title?: string;
+      milestoneId?: string;
+      assigneeId?: string;
+      addToCurrentSprint: boolean;
+      /** 이 스프린트에 담기 (마일스톤은 서버가 스프린트에 맞춘다) */
+      sprintId?: string;
+    },
+  ): Promise<import('../types').IssueReportConvertResult> =>
+    apiClient.post(`/boards/${boardId}/issue-reports/${reportId}/convert`, {
+      feature_id: data.featureId,
+      title: data.title,
+      milestone_id: data.milestoneId,
+      assignee_id: data.assigneeId,
+      add_to_current_sprint: data.addToCurrentSprint,
+      sprint_id: data.sprintId,
+    }),
+
+  /** AI 추천 (피처·담당자·중복 태스크) — AI 크레딧 1 */
+  suggest: (boardId: string, reportId: string): Promise<import('../types').IssueReportSuggestion> =>
+    apiClient.post(`/boards/${boardId}/issue-reports/${reportId}/suggest`, {}),
+
+  merge: (
+    boardId: string,
+    reportId: string,
+    taskId: string,
+  ): Promise<import('../types').IssueReport> =>
+    apiClient.post(`/boards/${boardId}/issue-reports/${reportId}/merge`, { task_id: taskId }),
+
+  snooze: (
+    boardId: string,
+    reportId: string,
+    days: number,
+  ): Promise<import('../types').IssueReport> =>
+    apiClient.post(`/boards/${boardId}/issue-reports/${reportId}/snooze`, { days }),
+
+  decline: (
+    boardId: string,
+    reportId: string,
+    reason: string,
+  ): Promise<import('../types').IssueReport> =>
+    apiClient.post(`/boards/${boardId}/issue-reports/${reportId}/decline`, { reason }),
+
+  reopen: (boardId: string, reportId: string): Promise<import('../types').IssueReport> =>
+    apiClient.post(`/boards/${boardId}/issue-reports/${reportId}/reopen`, {}),
 };

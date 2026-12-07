@@ -3,11 +3,10 @@ package com.kanban.domain.task.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-
 import java.time.LocalDate;
 import java.util.List;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 public class TaskRequest {
 
@@ -43,6 +42,13 @@ public class TaskRequest {
             Create create = new Create();
             create.title = title;
             create.milestoneId = milestoneId;
+            return create;
+        }
+
+        /** 제목 + 설명 + 마일스톤 (제보함 → 태스크 전환). */
+        public static Create withDescription(String title, String description, String milestoneId) {
+            Create create = withMilestone(title, milestoneId);
+            create.description = description;
             return create;
         }
     }
