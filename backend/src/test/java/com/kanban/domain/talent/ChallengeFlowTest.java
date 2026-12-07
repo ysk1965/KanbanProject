@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -290,12 +291,25 @@ class ChallengeFlowTest {
     @Test
     @DisplayName("교환: 50달란트 = 리워드 1, 만료 다음 달 말 KST, 월 20 상한(CH004), 잔액 부족(CH003)")
     void exchange() {
+        // 리워드 만료 판정(User.getActivePersonalRewardCredits)은 실제 현재 시각을 본다 — 고정 시계(10/28)로 두면
+        // 만료일(11/30)이 실제로 지난 뒤부터 리워드가 0 으로 보여 깨진다. 이 테스트만 시계를 지금으로 맞춘다.
+        Instant now = Instant.now();
+        at(now);
+        ZoneId kst = ZoneId.of("Asia/Seoul");
+        Instant endOfNextMonth = now.atZone(kst)
+                .toLocalDate()
+                .withDayOfMonth(1)
+                .plusMonths(2)
+                .atStartOfDay(kst)
+                .minusSeconds(1)
+                .toInstant();
+
         String u = newUser();
         grant(u, 1200);
         TalentDto.Wallet w = walletService.exchange(u, 2);
         assertThat(w.getBalance()).isEqualTo(1100);
         assertThat(w.getRewardCredits()).isEqualTo(2);
-        assertThat(w.getRewardExpiresAt()).isEqualTo(Instant.parse("2026-11-30T14:59:59Z"));
+        assertThat(w.getRewardExpiresAt()).isEqualTo(endOfNextMonth);
         assertThat(w.getExchangedThisMonth()).isEqualTo(2);
         assertThat(w.getPersonalCreditsAvailable()).isEqualTo(32);
 
