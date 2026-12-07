@@ -156,7 +156,7 @@ public class IssueReportService {
     @Transactional
     public BoardIssueReport createFromSlack(
             String boardId,
-            User reporterOrNull,
+            String reporterUserIdOrNull,
             String reporterName,
             String title,
             String body,
@@ -167,6 +167,10 @@ public class IssueReportService {
             String slackMessageTs,
             String permalink) {
         Board board = lockBoard(boardId);
+        // 호출측(🎫 리액션)은 트랜잭션 밖 비동기 스레드라 User 엔티티를 넘기면 지연 로딩이 깨진다 — ID 로 받아 여기서 읽는다
+        User reporterOrNull = reporterUserIdOrNull != null
+                ? userRepository.findById(reporterUserIdOrNull).orElse(null)
+                : null;
         BoardIssueReport report = BoardIssueReport.builder()
                 .board(board)
                 .reportNumber(nextNumber(boardId))

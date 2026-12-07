@@ -10,7 +10,6 @@ import com.kanban.domain.issuereport.BoardIssueReport;
 import com.kanban.domain.issuereport.IssueReportKind;
 import com.kanban.domain.issuereport.IssueReportSeverity;
 import com.kanban.domain.issuereport.service.IssueReportService;
-import com.kanban.domain.user.User;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -195,19 +194,19 @@ public class SlackIssueReportService {
         }
 
         String slackUserId = user != null ? str(user.get("id")) : null;
-        User reporter = slackUserId == null
+        String reporterUserId = slackUserId == null
                 ? null
                 : userLinkRepository
                         .findBySlackUserId(slackUserId)
-                        .map(link -> link.getUser())
-                        .filter(u -> boardMemberRepository.existsByBoardIdAndUserId(boardId, u.getId()))
+                        .map(link -> link.getUser().getId())
+                        .filter(id -> boardMemberRepository.existsByBoardIdAndUserId(boardId, id))
                         .orElse(null);
         String reporterName =
                 user == null ? null : Optional.ofNullable(str(user.get("name"))).orElse(str(user.get("username")));
 
         BoardIssueReport report = issueReportService.createFromSlack(
                 boardId,
-                reporter,
+                reporterUserId,
                 reporterName,
                 truncate(title, TITLE_MAX),
                 inputValue(values, BLOCK_BODY),
@@ -270,17 +269,17 @@ public class SlackIssueReportService {
             if (title.isBlank()) title = "슬랙 메시지 (텍스트 없음)";
 
             String slackUserId = str(event.get("user"));
-            User reporter = slackUserId == null
+            String reporterUserId = slackUserId == null
                     ? null
                     : userLinkRepository
                             .findBySlackUserId(slackUserId)
-                            .map(link -> link.getUser())
-                            .filter(u -> boardMemberRepository.existsByBoardIdAndUserId(boardId, u.getId()))
+                            .map(link -> link.getUser().getId())
+                            .filter(id -> boardMemberRepository.existsByBoardIdAndUserId(boardId, id))
                             .orElse(null);
 
             issueReportService.createFromSlack(
                     boardId,
-                    reporter,
+                    reporterUserId,
                     "슬랙 사용자",
                     title,
                     truncate(text, BODY_MAX),

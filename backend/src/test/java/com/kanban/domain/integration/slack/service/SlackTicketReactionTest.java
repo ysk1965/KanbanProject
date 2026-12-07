@@ -128,4 +128,26 @@ class SlackTicketReactionTest {
                         Map.of("id", "F3", "mimetype", "image/jpeg", "size", 99L * 1024 * 1024)));
         assertThat(SlackIssueReportImageImporter.imageFiles(message)).hasSize(1);
     }
+
+    @Test
+    @DisplayName("BRIDGE 와 연결된 슬랙 사용자면 엔티티가 아니라 사용자 ID 를 넘긴다 (트랜잭션 밖 지연 로딩 방지)")
+    void linkedReporterPassesId() {
+        com.kanban.domain.integration.slack.SlackUserLink link =
+                mock(com.kanban.domain.integration.slack.SlackUserLink.class);
+        com.kanban.domain.user.User user = mock(com.kanban.domain.user.User.class);
+        when(user.getId()).thenReturn("USER-1");
+        when(link.getUser()).thenReturn(user);
+        when(userLinks.findBySlackUserId("U_REACTOR")).thenReturn(Optional.of(link));
+        when(members.existsByBoardIdAndUserId("B1", "USER-1")).thenReturn(true);
+        when(reports.findSlackDuplicate(anyString(), anyString(), anyString())).thenReturn(Optional.empty());
+        when(api.conversationsMessage(anyString(), anyString(), anyString()))
+                .thenReturn(Map.of("messages", List.of(Map.of("ts", "1733550000.000100", "text", "소탕 횟수 문구"))));
+
+        service.handleTicketReaction(event, payload);
+
+        verify(reports)
+                .createFromSlack(
+                        eq("B1"), eq("USER-1"), any(), eq("소탕 횟수 문구"), any(), any(), any(), any(), any(), any(), any());
+        verify(user, never()).getName();
+    }
 }
