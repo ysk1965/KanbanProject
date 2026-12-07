@@ -36,13 +36,14 @@ public class IssueReportController {
                 .body(issueReportService.create(boardId, principal.getUserId(), request));
     }
 
-    @PostMapping("/{reportId}/convert")
-    public ResponseEntity<IssueReportResponse.ConvertResult> convert(
+    /** 받아들이기 — '{마일스톤명}_이슈' 태스크의 체크리스트 항목으로 */
+    @PostMapping("/{reportId}/accept")
+    public ResponseEntity<IssueReportResponse.AcceptResult> accept(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable String boardId,
             @PathVariable String reportId,
-            @Valid @RequestBody IssueReportRequest.Convert request) {
-        return ResponseEntity.ok(issueReportService.convert(boardId, reportId, principal.getUserId(), request));
+            @Valid @RequestBody IssueReportRequest.Accept request) {
+        return ResponseEntity.ok(issueReportService.accept(boardId, reportId, principal.getUserId(), request));
     }
 
     @PostMapping("/{reportId}/merge")

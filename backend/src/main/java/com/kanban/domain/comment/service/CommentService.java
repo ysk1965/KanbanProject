@@ -411,6 +411,25 @@ public class CommentService {
         return response;
     }
 
+    /** 시스템이 남기는 체크리스트 항목 댓글 (제보 원문 등). 알림은 보내지 않는다. */
+    @Transactional
+    public CommentResponse.Detail createSystemComment(
+            Board board, Task task, User author, String content, String checklistItemId) {
+        Comment comment = Comment.builder()
+                .task(task)
+                .board(board)
+                .author(author)
+                .content(content)
+                .checklistItemId(checklistItemId)
+                .build();
+        commentRepository.save(comment);
+
+        CommentResponse.Detail response = CommentResponse.Detail.of(comment, Map.of(), fileUploadService::resolveUrl);
+        webSocketEventService.sendBoardEvent(
+                board.getId(), BoardEventType.COMMENT_CREATED, author.getId(), author.getName(), response);
+        return response;
+    }
+
     /** JIRA 코멘트 삭제 → BRIDGE 댓글 삭제. 대상이 이미 없으면 조용히 통과(멱등). */
     @Transactional
     public void deleteSystemComment(String commentId) {

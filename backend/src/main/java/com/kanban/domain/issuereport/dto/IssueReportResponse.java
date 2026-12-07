@@ -43,6 +43,7 @@ public class IssueReportResponse {
         private String taskId;
         private String taskKey;
         private String taskTitle;
+        private String checklistItemId;
         private String triagedByName;
         private LocalDateTime triagedAt;
         private LocalDateTime snoozeUntil;
@@ -71,6 +72,7 @@ public class IssueReportResponse {
                     .taskId(r.getTaskId())
                     .taskKey(taskKey)
                     .taskTitle(taskTitle)
+                    .checklistItemId(r.getChecklistItemId())
                     .triagedByName(r.getTriagedBy() != null ? r.getTriagedBy().getName() : null)
                     .triagedAt(r.getTriagedAt())
                     .snoozeUntil(r.getSnoozeUntil())
@@ -89,14 +91,16 @@ public class IssueReportResponse {
         private int openCount;
     }
 
-    /** 전환 결과 — 스프린트 담기는 진행 중 스프린트가 없으면 건너뛰므로 실제 결과를 알려준다. */
+    /** 받아들이기 결과 — 스프린트는 담을 곳이 없으면 비어 있다. */
     @Getter
     @Builder
     @AllArgsConstructor
-    public static class ConvertResult {
+    public static class AcceptResult {
         private Item report;
         private String taskId;
         private String taskKey;
+        private String taskTitle;
+        private String checklistItemId;
         private String sprintName;
     }
 

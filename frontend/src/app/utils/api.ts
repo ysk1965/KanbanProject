@@ -10389,25 +10389,22 @@ export const issueReportAPI = {
       file_keys: data.fileKeys,
     }),
 
-  convert: (
+  /** 받아들이기 — '이슈' 피처 › '{마일스톤명}_이슈' 태스크에 체크리스트 항목으로 */
+  accept: (
     boardId: string,
     reportId: string,
     data: {
-      featureId: string;
       title?: string;
       milestoneId?: string;
       assigneeId?: string;
-      addToCurrentSprint: boolean;
       /** 이 스프린트에 담기 (마일스톤은 서버가 스프린트에 맞춘다) */
       sprintId?: string;
     },
-  ): Promise<import('../types').IssueReportConvertResult> =>
-    apiClient.post(`/boards/${boardId}/issue-reports/${reportId}/convert`, {
-      feature_id: data.featureId,
+  ): Promise<import('../types').IssueReportAcceptResult> =>
+    apiClient.post(`/boards/${boardId}/issue-reports/${reportId}/accept`, {
       title: data.title,
       milestone_id: data.milestoneId,
       assignee_id: data.assigneeId,
-      add_to_current_sprint: data.addToCurrentSprint,
       sprint_id: data.sprintId,
     }),
 

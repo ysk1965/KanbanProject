@@ -286,6 +286,9 @@ export function KanbanBoardPage() {
   const urlView = searchParams.get('view') as ViewMode | null;
   const urlTab = searchParams.get('tab');
   const urlTaskId = searchParams.get('task');
+  // 슬랙 제보 회신의 "제보함에서 보기"(?view=kanban&report=) — 칸반의 제보함 탭에서 그 제보를 연다.
+  // 아래 정리 effect가 쿼리를 지우므로 첫 렌더 값을 붙잡아 둔다.
+  const [initialReportId] = useState(() => searchParams.get('report'));
   // 자동 보고서의 체크리스트 딥링크(?task=&checklist=) — 태스크를 열면서 그 항목을 하이라이트한다.
   const urlChecklistItemId = searchParams.get('checklist');
   // 보고서 구성원 상세의 "보드에서 보기" — 담당자 이름으로 보드를 필터한 상태로 연다.
@@ -468,7 +471,16 @@ export function KanbanBoardPage() {
 
   // URL 쿼리 파라미터 소비 후 제거 (뒤로가기 시 다시 트리거 방지)
   useEffect(() => {
-    if (urlView || urlTab || urlTaskId || urlChecklistItemId || urlMemberName || urlOverdueOnly) {
+    if (
+      urlView ||
+      urlTab ||
+      urlTaskId ||
+      urlChecklistItemId ||
+      urlMemberName ||
+      urlOverdueOnly ||
+      initialReportId
+    ) {
+      searchParams.delete('report');
       searchParams.delete('view');
       searchParams.delete('tab');
       searchParams.delete('task');
@@ -3084,6 +3096,7 @@ export function KanbanBoardPage() {
         ) : viewMode === 'kanban' ? (
           <KanbanView
             boardId={boardId || ''}
+            initialReportId={initialReportId}
             searchInputRef={searchInputRef}
             features={kanbanFeatures}
             filteredFeatures={filteredFeatures}

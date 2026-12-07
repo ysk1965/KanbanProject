@@ -17,7 +17,7 @@ import { toast } from 'sonner';
 import { issueReportAPI } from '../../utils/api';
 import { formatDateTime, formatRelativeTime } from '../../utils/dateUtils';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
-import type { Feature, IssueReport, IssueReportSuggestion, Task } from '../../types';
+import type { IssueReport, IssueReportSuggestion, Task } from '../../types';
 import { topSimilar } from '../../utils/textSimilarity';
 import type { BoardMember as ShareBoardMember } from '../ShareBoardModal';
 import {
@@ -53,13 +53,14 @@ interface IssueReportInboxProps {
   onUpsert: (report: IssueReport) => void;
   /** 분류(전환·병합·보류·반려)는 관리자 이상만 */
   canTriage: boolean;
-  features: Feature[];
   milestones: { id: string; title: string }[];
-  /** 마일스톤 칩에서 고른 값 — 전환 폼의 기본 마일스톤 */
+  /** 마일스톤 칩에서 고른 값 — 처리 폼의 기본 마일스톤 */
   defaultMilestoneId?: string;
   members: ShareBoardMember[];
   tasks: Task[];
   onOpenTask: (taskId: string) => void;
+  /** 받아들인 제보의 체크리스트 항목 열기 (태스크 모달 + 항목 하이라이트) */
+  onOpenChecklistItem: (taskId: string, checklistItemId?: string) => void;
   onOpenQuickReport: () => void;
   /** 이 제보를 골라 연다 (스프린트 업무 리스트에서 넘어올 때) */
   focusReportId?: string | null;
@@ -77,12 +78,12 @@ export function IssueReportInbox({
   onRefresh,
   onUpsert,
   canTriage,
-  features,
   milestones,
   defaultMilestoneId,
   members,
   tasks,
   onOpenTask,
+  onOpenChecklistItem,
   onOpenQuickReport,
   focusReportId,
 }: IssueReportInboxProps) {
@@ -273,13 +274,13 @@ export function IssueReportInbox({
               boardId={boardId}
               report={selected}
               canTriage={canTriage}
-              features={features}
               milestones={milestones}
               defaultMilestoneId={defaultMilestoneId}
               members={members}
               tasks={tasks}
               onUpsert={onUpsert}
               onOpenTask={onOpenTask}
+              onOpenChecklistItem={onOpenChecklistItem}
             />
           ) : (
             <div className="h-full flex items-center justify-center p-8 text-sm text-slate-500 text-center">
@@ -335,42 +336,42 @@ const labelClass = 'text-xs font-bold uppercase tracking-widest text-slate-400 m
 const ghostBtn =
   'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-400 border border-foreground/10 hover:text-foreground hover:bg-foreground/5 transition-colors disabled:opacity-50';
 
-// 같은 세션에서 연달아 분류할 때 피처·담당자를 다시 고르지 않게 기억해 둔다
-const lastChoice: Record<string, { featureId?: string; assigneeId?: string }> = {};
+// 같은 세션에서 연달아 분류할 때 담당자·마일스톤을 다시 고르지 않게 기억해 둔다
+const lastChoice: Record<string, { milestoneId?: string; assigneeId?: string }> = {};
 
 function ReportDetail({
   boardId,
   report,
   canTriage,
-  features,
   milestones,
   defaultMilestoneId,
   members,
   tasks,
   onUpsert,
   onOpenTask,
+  onOpenChecklistItem,
 }: {
   boardId: string;
   report: IssueReport;
   canTriage: boolean;
-  features: Feature[];
   milestones: { id: string; title: string }[];
   defaultMilestoneId?: string;
   members: ShareBoardMember[];
   tasks: Task[];
   onUpsert: (r: IssueReport) => void;
   onOpenTask: (taskId: string) => void;
+  onOpenChecklistItem: (taskId: string, checklistItemId?: string) => void;
 }) {
   const remembered = lastChoice[boardId] ?? {};
   const [title, setTitle] = useState(report.title);
-  const [featureId, setFeatureId] = useState(
-    remembered.featureId && features.some((f) => f.id === remembered.featureId)
-      ? remembered.featureId
-      : '',
+  const [milestoneId, setMilestoneId] = useState(
+    defaultMilestoneId ??
+      (remembered.milestoneId && milestones.some((m) => m.id === remembered.milestoneId)
+        ? remembered.milestoneId
+        : ''),
   );
-  const [milestoneId, setMilestoneId] = useState(defaultMilestoneId ?? '');
   const [assigneeId, setAssigneeId] = useState(remembered.assigneeId ?? '');
-  const [addToSprint, setAddToSprint] = useState(true);
+  const issueTaskTitle = `${milestones.find((m) => m.id === milestoneId)?.title ?? '미지정'}_이슈`;
   const [mode, setMode] = useState<SecondaryMode>('none');
   const [declineReason, setDeclineReason] = useState('');
   const [taskQuery, setTaskQuery] = useState('');
@@ -413,24 +414,24 @@ function ReportDetail({
     }
   };
 
-  const handleConvert = () =>
+  const handleAccept = () =>
     run(async () => {
-      const res = await issueReportAPI.convert(boardId, report.id, {
-        featureId,
+      const res = await issueReportAPI.accept(boardId, report.id, {
         title: title.trim() !== report.title ? title.trim() : undefined,
         milestoneId: milestoneId || undefined,
         assigneeId: assigneeId || undefined,
-        addToCurrentSprint: addToSprint,
       });
-      lastChoice[boardId] = { featureId, assigneeId };
+      lastChoice[boardId] = { milestoneId, assigneeId };
       onUpsert(res.report);
       toast.success(
-        `${res.task_key} 태스크로 등록했어요${res.sprint_name ? ` · ${res.sprint_name}에 담김` : ''}`,
-        { action: { label: '열기', onClick: () => onOpenTask(res.task_id) } },
+        `${res.task_title}에 추가했어요${res.sprint_name ? ` · ${res.sprint_name}` : ''}`,
+        {
+          action: {
+            label: '열기',
+            onClick: () => onOpenChecklistItem(res.task_id, res.checklist_item_id),
+          },
+        },
       );
-      if (addToSprint && !res.sprint_name) {
-        toast.message('진행 중인 스프린트가 없어 스프린트에는 담지 않았어요');
-      }
     });
 
   const handleMerge = (task: { id: string; task_key?: string | null; title: string }) =>
@@ -444,11 +445,10 @@ function ReportDetail({
     try {
       const s = await issueReportAPI.suggest(boardId, report.id);
       setSuggestion(s);
-      if (s.feature_id && features.some((f) => f.id === s.feature_id)) setFeatureId(s.feature_id);
       if (s.assignee_id && members.some((m) => m.userId === s.assignee_id))
         setAssigneeId(s.assignee_id);
-      if (!s.feature_id && !s.assignee_id && s.duplicates.length === 0) {
-        toast.message('추천할 만한 피처·담당자를 찾지 못했어요');
+      if (!s.assignee_id && s.duplicates.length === 0) {
+        toast.message('추천할 만한 담당자·중복 태스크를 찾지 못했어요');
       }
     } catch (e) {
       // 크레딧 소진(402)은 apiClient 가 전역 모달로 안내한다
@@ -538,13 +538,20 @@ function ReportDetail({
       {!isOpen && (
         <div className="rounded-xl border border-foreground/[0.08] bg-bridge-obsidian p-3 flex flex-col gap-2 text-sm">
           {report.status === 'ACCEPTED' || report.status === 'MERGED' ? (
-            report.task_id && report.task_key ? (
+            report.task_id && report.task_title ? (
               <button
                 type="button"
-                onClick={() => onOpenTask(report.task_id!)}
+                onClick={() =>
+                  report.checklist_item_id
+                    ? onOpenChecklistItem(report.task_id!, report.checklist_item_id)
+                    : onOpenTask(report.task_id!)
+                }
                 className="self-start inline-flex items-center gap-1.5 text-bridge-accent font-medium hover:underline"
               >
-                <ArrowRightCircle size={14} /> {report.task_key} {report.task_title}
+                <ArrowRightCircle size={14} />
+                {report.checklist_item_id
+                  ? `${report.task_title} 체크리스트에서 보기`
+                  : `${report.task_key ?? ''} ${report.task_title}`.trim()}
               </button>
             ) : (
               <span className="text-slate-500">연결된 태스크가 삭제됐어요</span>
@@ -578,7 +585,7 @@ function ReportDetail({
       )}
 
       {isOpen && !canTriage && (
-        <p className="text-xs text-slate-500">보드 관리자가 확인한 뒤 태스크로 배분해요.</p>
+        <p className="text-xs text-slate-500">보드 관리자가 확인한 뒤 이슈로 배분해요.</p>
       )}
 
       {/* 분류 */}
@@ -613,12 +620,12 @@ function ReportDetail({
           )}
 
           <div className="flex items-center justify-between gap-2">
-            <h4 className="text-xs md:text-sm font-bold text-foreground">태스크로 전환</h4>
+            <h4 className="text-xs md:text-sm font-bold text-foreground">이슈 체크리스트에 추가</h4>
             <button
               type="button"
               onClick={handleSuggest}
               disabled={suggesting || busy}
-              title="피처·담당자·중복 태스크를 AI가 추천해요 (AI 크레딧 1)"
+              title="담당자·중복 태스크를 AI가 추천해요 (AI 크레딧 1)"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-bridge-accent bg-bridge-accent/15 hover:bg-bridge-accent/20 disabled:opacity-50 transition-colors"
             >
               {suggesting ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={14} />}
@@ -629,8 +636,10 @@ function ReportDetail({
             <div className="rounded-xl border border-bridge-accent/30 bg-bridge-accent/[0.06] p-3 flex flex-col gap-1.5 text-sm">
               <span className="text-xs font-bold text-bridge-accent">AI 추천</span>
               <span className="text-foreground">
-                피처 <b className="font-bold">{suggestion.feature_title ?? '없음'}</b> · 담당{' '}
-                <b className="font-bold">{suggestion.assignee_name ?? '없음'}</b>
+                담당 <b className="font-bold">{suggestion.assignee_name ?? '없음'}</b>
+                {suggestion.feature_title && (
+                  <span className="text-slate-400"> · 관련 피처 {suggestion.feature_title}</span>
+                )}
               </span>
               {suggestion.reason && (
                 <span className="text-xs text-slate-400">{suggestion.reason}</span>
@@ -657,7 +666,7 @@ function ReportDetail({
           )}
           <div>
             <label htmlFor="ir-title" className={labelClass}>
-              태스크 제목
+              항목 제목
             </label>
             <input
               id="ir-title"
@@ -667,25 +676,7 @@ function ReportDetail({
               className="w-full bg-foreground/[0.03] border border-foreground/10 rounded-xl py-2 px-3 text-sm text-foreground placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-bridge-accent/50 transition-all"
             />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="min-w-0">
-              <label htmlFor="ir-feature" className={labelClass}>
-                피처
-              </label>
-              <select
-                id="ir-feature"
-                value={featureId}
-                onChange={(e) => setFeatureId(e.target.value)}
-                className={selectClass}
-              >
-                <option value="">선택</option>
-                {features.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.title}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="min-w-0">
               <label htmlFor="ir-milestone" className={labelClass}>
                 마일스톤
@@ -696,7 +687,7 @@ function ReportDetail({
                 onChange={(e) => setMilestoneId(e.target.value)}
                 className={selectClass}
               >
-                <option value="">피처 기본값</option>
+                <option value="">마일스톤 없음</option>
                 {milestones.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.title}
@@ -723,21 +714,16 @@ function ReportDetail({
               </select>
             </div>
           </div>
-          <label className="inline-flex items-center gap-2 text-sm text-foreground self-start cursor-pointer">
-            <input
-              type="checkbox"
-              checked={addToSprint}
-              onChange={(e) => setAddToSprint(e.target.checked)}
-              className="w-4 h-4 accent-[#6366F1]"
-            />
-            진행 중인 스프린트에 바로 담기
-          </label>
+          <p className="text-xs text-slate-500">
+            이슈 › <b className="font-medium text-foreground">{issueTaskTitle}</b> 태스크에
+            체크리스트로 들어가요. 없으면 만들고, 진행 중인 스프린트가 있으면 함께 담아요.
+          </p>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
-              onClick={handleConvert}
-              disabled={busy || !featureId || !title.trim()}
+              onClick={handleAccept}
+              disabled={busy || !title.trim()}
               className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-bridge-accent hover:bg-bridge-accent/90 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
             >
               {busy ? (
@@ -745,7 +731,7 @@ function ReportDetail({
               ) : (
                 <ArrowRightCircle size={14} />
               )}
-              태스크로 전환
+              이슈에 추가
             </button>
             <button
               type="button"

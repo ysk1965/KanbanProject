@@ -451,21 +451,36 @@ public class SlackIssueReportService {
     /** 사용자 멘션·링크 마크업을 걷어내고 이스케이프를 되돌린다. */
     static String cleanSlackText(String raw) {
         if (raw == null) return "";
-        String text = raw.replaceAll("<@[^>|]+(\\|([^>]+))?>", "@$2")
+        // 요즘 슬랙은 멘션을 이름 없이 <@U123> 로만 보낸다(봇에 users:read 가 없어 이름을 알 수 없음) → 지운다.
+        // 이름이 실려 온 멘션(<@U123|민지>)과 그룹 멘션 라벨은 살린다.
+        String text = raw.replaceAll("<@[^>|]+\\|([^>]+)>", "@$1")
+                .replaceAll("<@[^>]+>", "")
+                .replaceAll("<!subteam\\^[^>|]+\\|([^>]+)>", "$1")
+                .replaceAll("<![^>]+>", "")
                 .replaceAll("<#[^>|]+\\|([^>]+)>", "#$1")
+                .replaceAll("<#[^>]+>", "")
                 .replaceAll("<(https?://[^>|]+)\\|([^>]+)>", "$2 ($1)")
-                .replaceAll("<(https?://[^>]+)>", "$1")
-                .replaceAll("@(?=\\s|$)", "@사용자");
-        return text.replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&amp;", "&")
-                .trim();
+                .replaceAll("<(https?://[^>]+)>", "$1");
+        text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+        // 멘션을 지운 자리의 공백을 줄 단위로 정리한다 (줄바꿈은 유지)
+        StringBuilder out = new StringBuilder();
+        for (String line : text.split("\\R", -1)) {
+            out.append(line.replaceAll("[ \\t]+", " ").trim()).append('\n');
+        }
+        return out.toString().replaceAll("\n{3,}", "\n\n").trim();
     }
 
+    /**
+     * 제목 = 내용이 있는 첫 줄. 멘션만 있는 줄은 건너뛰고, 줄 앞머리의 멘션(@이름)은 떼어 낸다.
+     * 예: "@민지 @준\n소탕 횟수 문구 수정" → "소탕 횟수 문구 수정"
+     */
     static String firstLine(String text) {
         if (text == null || text.isBlank()) return "";
-        String line = text.strip().split("\\R", 2)[0].trim();
-        return truncate(line, TITLE_MAX);
+        for (String line : text.split("\\R")) {
+            String stripped = line.replaceAll("^(\\s*@\\S+)+\\s*", "").trim();
+            if (!stripped.isEmpty()) return truncate(stripped, TITLE_MAX);
+        }
+        return "";
     }
 
     private static String truncate(String s, int max) {

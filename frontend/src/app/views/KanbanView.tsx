@@ -69,6 +69,8 @@ type BoardMode = 'sprint' | 'blocks' | 'jira' | 'reports';
 
 interface KanbanViewProps {
   boardId: string;
+  /** 외부 링크(?report=)로 들어오면 제보함 탭에서 이 제보를 연다 */
+  initialReportId?: string | null;
   searchInputRef: RefObject<HTMLInputElement>;
   // 데이터
   features: Feature[];
@@ -135,6 +137,7 @@ interface KanbanViewProps {
 // 칸반 보드 뷰 — 블록 드래그(@dnd-kit) 상태와 블록별 태스크 맵을 자체 소유
 export const KanbanView = memo(function KanbanView({
   boardId,
+  initialReportId,
   searchInputRef,
   features,
   filteredFeatures,
@@ -270,6 +273,10 @@ export const KanbanView = memo(function KanbanView({
     [boardId],
   );
 
+  useEffect(() => {
+    if (initialReportId) openReport(initialReportId);
+  }, [initialReportId, openReport]);
+
   const openReports = useMemo(
     () => issueReports.reports.filter((r) => r.status === 'NEW'),
     [issueReports.reports],
@@ -280,7 +287,6 @@ export const KanbanView = memo(function KanbanView({
       <ReportTray
         boardId={boardId}
         reports={openReports}
-        features={features}
         members={boardMembersData}
         sprintId={ctx.sprintId}
         sprintName={ctx.sprintName}
@@ -289,7 +295,7 @@ export const KanbanView = memo(function KanbanView({
         onOpenReport={openReport}
       />
     ),
-    [boardId, openReports, features, boardMembersData, issueReports.upsert, openReport],
+    [boardId, openReports, boardMembersData, issueReports.upsert, openReport],
   );
 
   // R — 빠른 제보. 입력 중·모달 열림·수정키 조합은 무시 (useKeyboardShortcuts 와 같은 가드)
@@ -610,7 +616,6 @@ export const KanbanView = memo(function KanbanView({
                 onRefresh={issueReports.refresh}
                 onUpsert={issueReports.upsert}
                 canTriage={isAdminOrOwner}
-                features={features}
                 milestones={milestones}
                 defaultMilestoneId={
                   selectedMilestoneId !== 'all' && selectedMilestoneId !== 'none'
@@ -620,6 +625,7 @@ export const KanbanView = memo(function KanbanView({
                 members={boardMembersData}
                 tasks={tasks}
                 onOpenTask={openTaskById}
+                onOpenChecklistItem={onOpenChecklistItem}
                 onOpenQuickReport={() => setQuickReportOpen(true)}
                 focusReportId={focusReportId}
               />

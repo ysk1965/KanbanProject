@@ -7,10 +7,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
-/** {@link TaskCompletionSignal} 에 Spring 이벤트 퍼블리셔를 묶는다. */
+/** {@link CompletionSignal} 에 Spring 이벤트 퍼블리셔를 묶는다. */
 @Component
 @RequiredArgsConstructor
-public class TaskCompletionSignalBinder {
+public class CompletionSignalBinder {
 
     private final ApplicationEventPublisher eventPublisher;
     private Consumer<Object> bound;
@@ -18,11 +18,11 @@ public class TaskCompletionSignalBinder {
     @PostConstruct
     void bind() {
         bound = eventPublisher::publishEvent;
-        TaskCompletionSignal.bind(bound);
+        CompletionSignal.bind(bound);
     }
 
     @PreDestroy
     void unbind() {
-        TaskCompletionSignal.unbind(bound);
+        CompletionSignal.unbind(bound);
     }
 }

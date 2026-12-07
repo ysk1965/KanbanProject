@@ -78,6 +78,9 @@ class IssueReportFlowTest {
     @Autowired
     BoardIssueReportRepository reportRepository;
 
+    @Autowired
+    com.kanban.domain.comment.CommentRepository commentRepository;
+
     record Fixture(String boardId, String featureId, String ownerId, String memberId, String viewerId) {}
 
     private Fixture setup() {
@@ -146,36 +149,45 @@ class IssueReportFlowTest {
     }
 
     @Test
-    @DisplayName("전환: 태스크 생성 + 설명에 제보 원문 + 담당자 체크리스트, 다시 처리하면 409")
-    void convertCreatesTaskWithAssignee() {
+    @DisplayName("받아들이기: '이슈' 피처 › '미지정_이슈' 태스크에 담당자 체크리스트 + 원문 댓글, 다시 처리하면 409")
+    void acceptAddsChecklistToIssueTask() {
         Fixture f = setup();
-        IssueReportResponse.Item report = service.create(f.boardId(), f.memberId(), create("보상 팝업 중복"));
+        IssueReportResponse.Item first = service.create(f.boardId(), f.memberId(), create("보상 팝업 중복"));
+        IssueReportResponse.Item second = service.create(f.boardId(), f.viewerId(), create("덱 저장 버튼"));
 
-        IssueReportResponse.ConvertResult result = service.convert(
+        IssueReportResponse.AcceptResult r1 = service.accept(
+                f.boardId(), first.getId(), f.ownerId(), new IssueReportRequest.Accept(null, null, f.memberId(), null));
+        IssueReportResponse.AcceptResult r2 = service.accept(
                 f.boardId(),
-                report.getId(),
+                second.getId(),
                 f.ownerId(),
-                new IssueReportRequest.Convert(f.featureId(), null, null, f.memberId(), false, null));
+                new IssueReportRequest.Accept("덱 저장 위치 조정", null, null, null));
 
-        assertThat(result.getReport().getStatus()).isEqualTo(IssueReportStatus.ACCEPTED);
-        assertThat(result.getTaskKey()).isNotBlank();
-        assertThat(result.getReport().getTaskKey()).isEqualTo(result.getTaskKey());
+        assertThat(r1.getReport().getStatus()).isEqualTo(IssueReportStatus.ACCEPTED);
+        assertThat(r1.getTaskTitle()).isEqualTo("미지정_이슈");
+        assertThat(r2.getTaskId()).isEqualTo(r1.getTaskId()); // 같은 이슈 태스크에 쌓인다
+        assertThat(r1.getReport().getChecklistItemId()).isEqualTo(r1.getChecklistItemId());
 
         tx.executeWithoutResult(s -> {
-            var task = taskRepository.findById(result.getTaskId()).orElseThrow();
-            assertThat(task.getTitle()).isEqualTo("보상 팝업 중복");
-            assertThat(task.getDescription())
-                    .contains("iOS 에서만 재현")
-                    .contains("제보 #R-1")
-                    .contains("멤버");
+            var task = taskRepository.findById(r1.getTaskId()).orElseThrow();
+            assertThat(task.getFeature().getTitle()).isEqualTo("이슈");
             var items = checklistItemRepository.findByTaskIdOrderByPositionAsc(task.getId());
-            assertThat(items).hasSize(1);
+            assertThat(items).extracting(c -> c.getTitle()).containsExactly("보상 팝업 중복", "덱 저장 위치 조정");
             assertThat(items.get(0).getAssignee().getId()).isEqualTo(f.memberId());
+            assertThat(items.get(1).getAssignee()).isNull();
+            var comments = commentRepository.findAll().stream()
+                    .filter(c -> r1.getChecklistItemId().equals(c.getChecklistItemId()))
+                    .toList();
+            assertThat(comments).hasSize(1);
+            assertThat(comments.get(0).getContent()).contains("제보 #R-1").contains("iOS 에서만 재현");
+            assertThat(featureRepository.findByBoardIdOrderByPositionAsc(f.boardId()).stream()
+                            .filter(ft -> "이슈".equals(ft.getTitle())))
+                    .hasSize(1);
         });
 
         assertThat(service.list(f.boardId(), f.ownerId()).getOpenCount()).isZero();
         assertThatThrownBy(() ->
-                        service.decline(f.boardId(), report.getId(), f.ownerId(), new IssueReportRequest.Decline("중복")))
+                        service.decline(f.boardId(), first.getId(), f.ownerId(), new IssueReportRequest.Decline("중복")))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ErrorCode.ISSUE_REPORT_ALREADY_TRIAGED);
@@ -216,22 +228,22 @@ class IssueReportFlowTest {
                 .isInstanceOf(BusinessException.class);
 
         service.reopen(f.boardId(), report.getId(), f.ownerId());
-        IssueReportResponse.ConvertResult target = service.convert(
+        IssueReportResponse.AcceptResult target = service.accept(
                 f.boardId(),
                 service.create(f.boardId(), f.memberId(), create("상점 로딩")).getId(),
                 f.ownerId(),
-                new IssueReportRequest.Convert(f.featureId(), "상점 로딩 개선", null, null, true, null));
+                new IssueReportRequest.Accept(null, null, null, null));
         IssueReportResponse.Item merged = service.merge(
                 f.boardId(), report.getId(), f.ownerId(), new IssueReportRequest.Merge(target.getTaskId()));
         assertThat(merged.getStatus()).isEqualTo(IssueReportStatus.MERGED);
-        assertThat(merged.getTaskTitle()).isEqualTo("상점 로딩 개선");
+        assertThat(merged.getTaskTitle()).isEqualTo("미지정_이슈");
         // 마일스톤·스프린트가 없으면 스프린트 담기는 조용히 건너뛴다
         assertThat(target.getSprintName()).isNull();
     }
 
     @Test
-    @DisplayName("스프린트를 지정해 전환하면 그 스프린트의 마일스톤으로 만들고 담는다")
-    void convertIntoGivenSprint() {
+    @DisplayName("스프린트를 지정하면 '{마일스톤}_이슈' 태스크를 그 마일스톤에 만들어 스프린트에 담는다")
+    void acceptIntoGivenSprint() {
         Fixture f = setup();
         String sprintId = tx.execute(s -> {
             Board board = boardRepository.findById(f.boardId()).orElseThrow();
@@ -253,13 +265,11 @@ class IssueReportFlowTest {
         });
         IssueReportResponse.Item report = service.create(f.boardId(), f.memberId(), create("상점 탭 멈춤"));
 
-        IssueReportResponse.ConvertResult result = service.convert(
-                f.boardId(),
-                report.getId(),
-                f.ownerId(),
-                new IssueReportRequest.Convert(f.featureId(), null, null, null, false, sprintId));
+        IssueReportResponse.AcceptResult result = service.accept(
+                f.boardId(), report.getId(), f.ownerId(), new IssueReportRequest.Accept(null, null, null, sprintId));
 
         assertThat(result.getSprintName()).isEqualTo("Sprint 1");
+        assertThat(result.getTaskTitle()).isEqualTo("1차 업데이트_이슈");
         tx.executeWithoutResult(s -> {
             var task = taskRepository.findById(result.getTaskId()).orElseThrow();
             assertThat(task.getSprint().getId()).isEqualTo(sprintId);
@@ -269,7 +279,7 @@ class IssueReportFlowTest {
     }
 
     @Test
-    @DisplayName("슬랙 제보로 만든 태스크가 완료되면 한 번만 완료 회신 표시")
+    @DisplayName("슬랙 제보가 들어간 체크리스트 항목이 완료되면 한 번만 완료 회신 — 이슈 태스크 완료로는 안 알린다")
     void completionNotifiedOnce() {
         Fixture f = setup();
         var slackReport = service.createFromSlack(
@@ -285,16 +295,17 @@ class IssueReportFlowTest {
                 "1733550000.000100",
                 "https://x.slack.com/archives/C1/p1733550000000100");
         assertThat(slackReport.getReporterName()).isEqualTo("QA 담당");
-        IssueReportResponse.ConvertResult result = service.convert(
-                f.boardId(),
-                slackReport.getId(),
-                f.ownerId(),
-                new IssueReportRequest.Convert(f.featureId(), null, null, null, false, null));
+        IssueReportResponse.AcceptResult result = service.accept(
+                f.boardId(), slackReport.getId(), f.ownerId(), new IssueReportRequest.Accept(null, null, null, null));
 
         service.onTaskCompleted(result.getTaskId());
+        assertThat(reportRepository.findById(slackReport.getId()).orElseThrow().getDoneNotifiedAt())
+                .isNull();
+
+        service.onChecklistItemCompleted(result.getChecklistItemId());
         var first = reportRepository.findById(slackReport.getId()).orElseThrow().getDoneNotifiedAt();
         assertThat(first).isNotNull();
-        service.onTaskCompleted(result.getTaskId());
+        service.onChecklistItemCompleted(result.getChecklistItemId());
         assertThat(reportRepository.findById(slackReport.getId()).orElseThrow().getDoneNotifiedAt())
                 .isEqualTo(first);
     }

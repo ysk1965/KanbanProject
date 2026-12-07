@@ -3,24 +3,26 @@ package com.kanban.domain.checklist;
 import com.kanban.domain.contractor.entity.BoardContractor;
 import com.kanban.domain.sprint.Sprint;
 import com.kanban.domain.task.Task;
+import com.kanban.domain.task.event.CompletionSignal;
 import com.kanban.domain.user.User;
 import jakarta.persistence.*;
-import lombok.*;
-import org.hibernate.annotations.SQLRestriction;
-
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import lombok.*;
+import org.hibernate.annotations.SQLRestriction;
 
 @Entity
 @SQLRestriction("deleted_at IS NULL")
-@Table(name = "checklist_items", indexes = {
-    @Index(name = "idx_checklist_task_id", columnList = "task_id"),
-    @Index(name = "idx_checklist_assignee_id", columnList = "assignee_id"),
-    @Index(name = "idx_checklist_task_position", columnList = "task_id, position"),
-    @Index(name = "idx_checklist_sprint", columnList = "sprint_id")
-})
+@Table(
+        name = "checklist_items",
+        indexes = {
+            @Index(name = "idx_checklist_task_id", columnList = "task_id"),
+            @Index(name = "idx_checklist_assignee_id", columnList = "assignee_id"),
+            @Index(name = "idx_checklist_task_position", columnList = "task_id, position"),
+            @Index(name = "idx_checklist_sprint", columnList = "sprint_id")
+        })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
@@ -167,6 +169,8 @@ public class ChecklistItem {
             this.isCompleted = true;
             this.completedAt = LocalDateTime.now(ZoneOffset.UTC);
             this.doneDate = LocalDate.now();
+            // 완료 전이 신호 (커밋 뒤 ChecklistItemCompletedEvent) — 제보 슬랙 완료 회신용
+            CompletionSignal.fireChecklistCompleted(this.id);
         }
         // 컬럼 동기화(END 컬럼으로 이동)는 서비스가 담당 — 엔티티는 형제 컬럼을 모른다.
     }

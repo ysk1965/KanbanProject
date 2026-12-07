@@ -6,8 +6,11 @@ import com.kanban.domain.board.Board;
 import com.kanban.domain.board.BoardRepository;
 import com.kanban.domain.board.service.BoardPermissionService;
 import com.kanban.domain.checklist.dto.ChecklistRequest;
+import com.kanban.domain.checklist.dto.ChecklistResponse;
 import com.kanban.domain.checklist.service.ChecklistService;
 import com.kanban.domain.comment.service.CommentService;
+import com.kanban.domain.feature.Feature;
+import com.kanban.domain.feature.FeatureRepository;
 import com.kanban.domain.issuereport.BoardIssueReport;
 import com.kanban.domain.issuereport.BoardIssueReportRepository;
 import com.kanban.domain.issuereport.IssueReportKind;
@@ -18,6 +21,8 @@ import com.kanban.domain.issuereport.dto.IssueReportRequest;
 import com.kanban.domain.issuereport.dto.IssueReportResponse;
 import com.kanban.domain.issuereport.event.IssueReportSlackCreatedEvent;
 import com.kanban.domain.issuereport.event.IssueReportSlackReplyEvent;
+import com.kanban.domain.milestone.Milestone;
+import com.kanban.domain.milestone.MilestoneRepository;
 import com.kanban.domain.sprint.Sprint;
 import com.kanban.domain.sprint.SprintRepository;
 import com.kanban.domain.sprint.SprintState;
@@ -47,6 +52,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -67,12 +73,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class IssueReportService {
 
     private static final int MAX_COMMENT_LENGTH = 2000;
+    static final String ISSUE_FEATURE_TITLE = "이슈";
+    static final String ISSUE_FEATURE_COLOR = "#f43f5e";
+    static final String ISSUE_TASK_SUFFIX = "_이슈";
 
     private final BoardIssueReportRepository reportRepository;
     private final BoardRepository boardRepository;
     private final UserRepository userRepository;
     private final TaskRepository taskRepository;
     private final SprintRepository sprintRepository;
+    private final FeatureRepository featureRepository;
+    private final MilestoneRepository milestoneRepository;
     private final BoardPermissionService boardPermissionService;
     private final TaskService taskService;
     private final ChecklistService checklistService;
@@ -194,94 +205,156 @@ public class IssueReportService {
         publishSlackReply(
                 report,
                 ":inbox_tray: *" + escapeSlack(board.getName()) + "* 제보함에 담았어요 (#R-" + report.getReportNumber()
-                        + ")\n> " + escapeSlack(report.getTitle()) + "\n<" + boardUrl(boardId, null)
-                        + "|보드에서 보기>");
+                        + ")\n> " + escapeSlack(report.getTitle()) + "\n<" + reportUrl(boardId, report.getId())
+                        + "|제보함에서 보기>");
         log.info("Issue report created from Slack: board={} #R-{}", boardId, report.getReportNumber());
         return report;
     }
 
     // ==================== 분류 (관리자 이상) ====================
 
+    /**
+     * 받아들이기 — 보드의 '이슈' 피처 › '{마일스톤명}_이슈' 태스크에 체크리스트 항목으로 넣는다.
+     * 피처·태스크는 없으면 만들고, 이슈 태스크는 그 마일스톤의 진행 중 스프린트(또는 지정 스프린트)에 담는다.
+     * 제보 원문·슬랙 링크·첨부는 그 항목의 댓글로 남긴다.
+     */
     @Transactional
-    public IssueReportResponse.ConvertResult convert(
-            String boardId, String reportId, String userId, IssueReportRequest.Convert request) {
+    @CacheEvict(value = "features", key = "#boardId")
+    public IssueReportResponse.AcceptResult accept(
+            String boardId, String reportId, String userId, IssueReportRequest.Accept request) {
         boardPermissionService.checkAdminOrAbove(boardId, userId);
+        // 같은 마일스톤 이슈 태스크를 두 번 만들지 않도록 보드부터 잠근다 (createTask 도 같은 락을 다시 잡는다)
+        Board board = lockBoard(boardId);
         BoardIssueReport report = loadOpen(boardId, reportId);
         User actor = loadUser(userId);
 
-        String title = request.getTitle() != null && !request.getTitle().isBlank()
-                ? request.getTitle().trim()
-                : report.getTitle();
-        // 특정 스프린트에 담을 땐 마일스톤을 그 스프린트의 것으로 맞춘다 (담기는 같은 마일스톤만 허용)
         Sprint targetSprint = null;
-        String milestoneId = request.getMilestoneId();
+        Milestone milestone = null;
         if (request.getSprintId() != null && !request.getSprintId().isBlank()) {
             targetSprint = sprintRepository
                     .findById(request.getSprintId())
                     .filter(sp -> sp.getMilestone().getBoard().getId().equals(boardId))
                     .orElseThrow(() -> new BusinessException(ErrorCode.SPRINT_NOT_FOUND));
-            milestoneId = targetSprint.getMilestone().getId();
-        }
-        TaskResponse.Detail created = taskService.createTask(
-                boardId,
-                request.getFeatureId(),
-                userId,
-                TaskRequest.Create.withDescription(title, buildTaskDescription(report), milestoneId));
-        Task task = taskRepository
-                .findById(created.getId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.TASK_NOT_FOUND));
-
-        String assigneeName = null;
-        if (request.getAssigneeId() != null && !request.getAssigneeId().isBlank()) {
-            checklistService.createChecklistItem(
-                    boardId,
-                    task.getId(),
-                    userId,
-                    ChecklistRequest.Create.of(truncate(title, 200), request.getAssigneeId()),
-                    null);
-            assigneeName = userRepository
-                    .findById(request.getAssigneeId())
-                    .map(User::getName)
-                    .orElse(null);
+            milestone = targetSprint.getMilestone();
+        } else if (request.getMilestoneId() != null && !request.getMilestoneId().isBlank()) {
+            milestone = milestoneRepository
+                    .findById(request.getMilestoneId())
+                    .filter(m -> m.getBoard().getId().equals(boardId))
+                    .orElseThrow(() -> new BusinessException(ErrorCode.MILESTONE_NOT_FOUND));
         }
 
-        String sprintName = null;
-        if (targetSprint != null) {
-            sprintService.addTask(boardId, targetSprint.getId(), task.getId(), userId);
-            sprintName = targetSprint.getName();
-        } else if (request.isAddToCurrentSprint() && task.getMilestone() != null) {
-            Sprint current = currentSprint(task.getMilestone().getId());
-            if (current != null) {
-                sprintService.addTask(boardId, current.getId(), task.getId(), userId);
-                sprintName = current.getName();
+        Task issueTask = getOrCreateIssueTask(board, milestone, userId);
+
+        // 스프린트: 이슈 태스크가 아직 스프린트 밖이면 태스크째 담고, 이미 다른 스프린트에 있으면 이 항목만 보낸다
+        Sprint sprint =
+                targetSprint != null ? targetSprint : milestone != null ? currentSprint(milestone.getId()) : null;
+        boolean sendItemOnly = false;
+        if (sprint != null) {
+            if (issueTask.getSprint() == null) {
+                sprintService.addTask(boardId, sprint.getId(), issueTask.getId(), userId);
+            } else if (!issueTask.getSprint().getId().equals(sprint.getId())) {
+                sendItemOnly = true;
             }
         }
 
-        report.accept(task.getId(), actor);
+        String title = request.getTitle() != null && !request.getTitle().isBlank()
+                ? request.getTitle().trim()
+                : report.getTitle();
+        String assigneeId =
+                request.getAssigneeId() != null && !request.getAssigneeId().isBlank() ? request.getAssigneeId() : null;
+        ChecklistResponse.Detail item = checklistService.createChecklistItem(
+                boardId, issueTask.getId(), userId, ChecklistRequest.Create.of(truncate(title, 200), assigneeId), null);
+        if (sendItemOnly) {
+            sprintService.setChecklistSprint(boardId, List.of(item.getId()), sprint.getId(), userId);
+        }
+
+        String note = buildItemNote(report);
+        commentService.createSystemComment(board, issueTask, actor, truncate(note, MAX_COMMENT_LENGTH), item.getId());
+
+        report.accept(issueTask.getId(), item.getId(), actor);
         broadcast(boardId, actor);
 
+        String assigneeName = assigneeId != null
+                ? userRepository.findById(assigneeId).map(User::getName).orElse(null)
+                : null;
         StringBuilder text = new StringBuilder(":white_check_mark: *")
-                .append(task.getTaskKey())
-                .append("* 태스크로 등록됐어요 · 피처 *")
-                .append(escapeSlack(task.getFeature().getTitle()))
-                .append('*');
+                .append(escapeSlack(issueTask.getTitle()))
+                .append("* 체크리스트에 등록됐어요");
         if (assigneeName != null)
             text.append(" · 담당 *").append(escapeSlack(assigneeName)).append('*');
-        if (sprintName != null) text.append(" · ").append(escapeSlack(sprintName));
-        text.append("\n<").append(boardUrl(boardId, task.getId())).append("|보드에서 보기>");
+        if (sprint != null) text.append(" · ").append(escapeSlack(sprint.getName()));
+        text.append("\n<").append(reportUrl(boardId, report.getId())).append("|제보함에서 보기>");
         publishSlackReply(report, text.toString());
 
         log.info(
-                "Issue report #R-{} converted to task {} on board {}",
+                "Issue report #R-{} accepted into {} on board {}",
                 report.getReportNumber(),
-                task.getTaskKey(),
+                issueTask.getTitle(),
                 boardId);
-        return IssueReportResponse.ConvertResult.builder()
-                .report(toItem(report, nowUtc(), task))
-                .taskId(task.getId())
-                .taskKey(task.getTaskKey())
-                .sprintName(sprintName)
+        return IssueReportResponse.AcceptResult.builder()
+                .report(toItem(report, nowUtc(), issueTask))
+                .taskId(issueTask.getId())
+                .taskKey(issueTask.getTaskKey())
+                .taskTitle(issueTask.getTitle())
+                .checklistItemId(item.getId())
+                .sprintName(sprint != null ? sprint.getName() : null)
                 .build();
+    }
+
+    /** 보드의 '이슈' 피처(없으면 생성) › '{마일스톤명}_이슈' 태스크(없으면 생성). 보드 락 안에서 부른다. */
+    private Task getOrCreateIssueTask(Board board, Milestone milestone, String userId) {
+        Feature feature = featureRepository.findByBoardIdOrderByPositionAsc(board.getId()).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsInbox()) && ISSUE_FEATURE_TITLE.equals(f.getTitle()))
+                .findFirst()
+                .orElseGet(() -> {
+                    Integer maxPos = featureRepository.findByBoardIdOrderByPositionAsc(board.getId()).stream()
+                            .filter(f -> !Boolean.TRUE.equals(f.getIsInbox()))
+                            .map(Feature::getPosition)
+                            .filter(p -> p != null)
+                            .max(Integer::compare)
+                            .orElse(-1);
+                    Feature created = Feature.builder()
+                            .board(board)
+                            .title(ISSUE_FEATURE_TITLE)
+                            .color(ISSUE_FEATURE_COLOR)
+                            .position(maxPos + 1)
+                            .createdBy(loadUser(userId))
+                            .build();
+                    featureRepository.save(created);
+                    log.info("Issue feature created for board {}", board.getId());
+                    return created;
+                });
+
+        String taskTitle = (milestone != null ? milestone.getTitle() : "미지정") + ISSUE_TASK_SUFFIX;
+        String milestoneId = milestone != null ? milestone.getId() : null;
+        Optional<Task> existing = taskRepository.findByFeatureIdOrderByPositionAsc(feature.getId()).stream()
+                .filter(t -> taskTitle.equals(t.getTitle()))
+                .filter(t -> milestoneId == null
+                        ? t.getMilestone() == null
+                        : t.getMilestone() != null
+                                && milestoneId.equals(t.getMilestone().getId()))
+                .findFirst();
+        if (existing.isPresent()) return existing.get();
+
+        TaskResponse.Detail created = taskService.createTask(
+                board.getId(), feature.getId(), userId, TaskRequest.Create.withMilestone(taskTitle, milestoneId));
+        return taskRepository
+                .findById(created.getId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.TASK_NOT_FOUND));
+    }
+
+    /** 체크리스트 항목 댓글 — 제보 원문과 출처 */
+    private String buildItemNote(BoardIssueReport report) {
+        StringBuilder sb = new StringBuilder("제보 #R-")
+                .append(report.getReportNumber())
+                .append(" · ")
+                .append(displayReporter(report));
+        if (report.getBody() != null) sb.append("\n\n").append(report.getBody());
+        if (report.getSlackPermalink() != null) sb.append("\n\n슬랙 원문: ").append(report.getSlackPermalink());
+        for (IssueReportResponse.Attachment a : readAttachments(report)) {
+            sb.append("\n첨부: ").append(a.getUrl());
+        }
+        return sb.toString();
     }
 
     @Transactional
@@ -359,8 +432,14 @@ public class IssueReportService {
      */
     @Transactional
     public void onTaskCompleted(String taskId) {
-        List<BoardIssueReport> reports = reportRepository.findByTaskIdAndStatusIn(
-                taskId, List.of(IssueReportStatus.ACCEPTED, IssueReportStatus.MERGED));
+        // 받아들인 제보는 '{마일스톤}_이슈' 태스크에 여럿이 묶이므로 태스크 완료가 아니라 항목 완료로 알린다
+        // (onChecklistItemCompleted). 여기서는 기존 태스크에 병합한 제보와, 항목 없이 전환됐던 예전 제보만 본다.
+        List<BoardIssueReport> reports =
+                reportRepository
+                        .findByTaskIdAndStatusIn(taskId, List.of(IssueReportStatus.ACCEPTED, IssueReportStatus.MERGED))
+                        .stream()
+                        .filter(r -> r.getChecklistItemId() == null)
+                        .toList();
         if (reports.isEmpty()) return;
         Task task = taskRepository.findById(taskId).orElse(null);
         if (task == null) return;
@@ -370,6 +449,19 @@ public class IssueReportService {
                     report,
                     ":white_check_mark: *" + task.getTaskKey() + " " + escapeSlack(task.getTitle()) + "* 완료됐어요\n<"
                             + boardUrl(task.getBoard().getId(), task.getId()) + "|보드에서 보기>");
+        }
+    }
+
+    /** 제보가 들어간 체크리스트 항목이 완료되면 원 슬랙 스레드에 한 번만 ✅ 회신한다. */
+    @Transactional
+    public void onChecklistItemCompleted(String checklistItemId) {
+        for (BoardIssueReport report :
+                reportRepository.findByChecklistItemIdAndStatus(checklistItemId, IssueReportStatus.ACCEPTED)) {
+            if (report.getSlackMessageTs() == null || !report.markDoneNotified()) continue;
+            publishSlackReply(
+                    report,
+                    ":white_check_mark: 처리 완료됐어요\n<"
+                            + reportUrl(report.getBoard().getId(), report.getId()) + "|제보함에서 보기>");
         }
     }
 
@@ -435,19 +527,6 @@ public class IssueReportService {
                 .filter(s -> s.stateOn(today) == SprintState.CURRENT)
                 .findFirst()
                 .orElse(null);
-    }
-
-    private String buildTaskDescription(BoardIssueReport report) {
-        StringBuilder sb = new StringBuilder();
-        if (report.getBody() != null) sb.append(report.getBody()).append("\n\n");
-        sb.append("제보 #R-").append(report.getReportNumber()).append(" · ").append(displayReporter(report));
-        if (report.getSlackPermalink() != null) {
-            sb.append("\n슬랙 원문: ").append(report.getSlackPermalink());
-        }
-        for (IssueReportResponse.Attachment a : readAttachments(report)) {
-            sb.append("\n첨부: ").append(a.getUrl());
-        }
-        return sb.toString();
     }
 
     private String displayReporter(BoardIssueReport report) {
@@ -536,6 +615,11 @@ public class IssueReportService {
     private String boardUrl(String boardId, String taskIdOrNull) {
         String base = frontendUrl.replaceAll("/+$", "") + "/boards/" + boardId;
         return taskIdOrNull != null ? base + "?task=" + taskIdOrNull : base;
+    }
+
+    /** 칸반 → 제보함 탭에서 이 제보를 연다 (프론트가 ?report= 를 읽는다) */
+    private String reportUrl(String boardId, String reportId) {
+        return frontendUrl.replaceAll("/+$", "") + "/boards/" + boardId + "?view=kanban&report=" + reportId;
     }
 
     private static LocalDateTime nowUtc() {

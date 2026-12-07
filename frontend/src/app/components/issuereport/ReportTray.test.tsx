@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { Feature, IssueReport } from '../../types';
+import type { IssueReport } from '../../types';
 
-const convert = vi.fn();
+const accept = vi.fn();
 vi.mock('../../utils/api', () => ({
-  issueReportAPI: { convert: (...args: unknown[]) => convert(...args) },
+  issueReportAPI: { accept: (...args: unknown[]) => accept(...args) },
 }));
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
@@ -27,7 +27,6 @@ describe('ReportTray', () => {
       <ReportTray
         boardId="b"
         reports={[]}
-        features={[]}
         members={[]}
         sprintId={null}
         sprintName={null}
@@ -39,20 +38,20 @@ describe('ReportTray', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it('담기 → 피처 고르고 지금 스프린트에 담는다', async () => {
+  it('담기 → 담당자 고르고 지금 스프린트의 이슈 태스크에 넣는다', async () => {
     const onUpsert = vi.fn();
-    convert.mockResolvedValue({
+    accept.mockResolvedValue({
       report: { ...report, status: 'ACCEPTED' },
       task_id: 't',
-      task_key: 'AB-1',
+      task_title: '1차 업데이트_이슈',
+      checklist_item_id: 'c',
       sprint_name: 'Sprint 1',
     });
     render(
       <ReportTray
         boardId="b"
         reports={[report]}
-        features={[{ id: 'f1', title: '아웃게임' }] as Feature[]}
-        members={[]}
+        members={[{ userId: 'u1', name: '민지' }] as never}
         sprintId="s1"
         sprintName="Sprint 1"
         milestoneId="m1"
@@ -61,17 +60,13 @@ describe('ReportTray', () => {
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: '상점 탭 멈춤 스프린트에 담기' }));
-    const submit = screen.getByRole('button', { name: 'Sprint 1에 담기' }) as HTMLButtonElement;
-    expect(submit.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('피처'), { target: { value: 'f1' } });
-    fireEvent.click(submit);
+    fireEvent.change(screen.getByLabelText('담당자'), { target: { value: 'u1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sprint 1 이슈에 담기' }));
     await waitFor(() => expect(onUpsert).toHaveBeenCalled());
-    expect(convert).toHaveBeenCalledWith('b', 'r1', {
-      featureId: 'f1',
-      assigneeId: undefined,
+    expect(accept).toHaveBeenCalledWith('b', 'r1', {
+      assigneeId: 'u1',
       milestoneId: undefined,
       sprintId: 's1',
-      addToCurrentSprint: false,
     });
   });
 });

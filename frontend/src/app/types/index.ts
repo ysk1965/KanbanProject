@@ -3902,6 +3902,8 @@ export interface IssueReport {
   task_id?: string;
   task_key?: string;
   task_title?: string;
+  /** 받아들인 제보가 들어간 '{마일스톤}_이슈' 태스크의 체크리스트 항목 */
+  checklist_item_id?: string;
   triaged_by_name?: string;
   triaged_at?: string;
   snooze_until?: string;
@@ -3930,9 +3932,12 @@ export interface IssueReportSuggestion {
   reason?: string;
 }
 
-export interface IssueReportConvertResult {
+export interface IssueReportAcceptResult {
   report: IssueReport;
   task_id: string;
-  task_key: string;
+  task_key?: string;
+  /** '{마일스톤명}_이슈' */
+  task_title: string;
+  checklist_item_id: string;
   sprint_name?: string;
 }

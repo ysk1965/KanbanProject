@@ -7,7 +7,7 @@ import com.kanban.domain.feature.Feature;
 import com.kanban.domain.milestone.Milestone;
 import com.kanban.domain.sprint.Sprint;
 import com.kanban.domain.sprint.SprintColumn;
-import com.kanban.domain.task.event.TaskCompletionSignal;
+import com.kanban.domain.task.event.CompletionSignal;
 import com.kanban.domain.user.User;
 import jakarta.persistence.*;
 import java.time.LocalDate;
@@ -326,7 +326,7 @@ public class Task extends BaseTimeEntity {
 
     /** 완료 전이 신호 (커밋 뒤 TaskCompletedEvent) — 제보 슬랙 회신 등 완료에 반응하는 기능용 */
     private void signalCompleted() {
-        TaskCompletionSignal.fire(this.id, this.board != null ? this.board.getId() : null);
+        CompletionSignal.fire(this.id, this.board != null ? this.board.getId() : null);
     }
 
     public boolean isInSprint() {

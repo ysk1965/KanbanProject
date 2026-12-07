@@ -88,6 +88,10 @@ public class BoardIssueReport extends BaseTimeEntity {
     @Column(name = "task_id", length = 36)
     private String taskId;
 
+    /** 받아들인 제보가 들어간 '{마일스톤}_이슈' 태스크의 체크리스트 항목 */
+    @Column(name = "checklist_item_id", length = 36)
+    private String checklistItemId;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "triaged_by_id")
     @OnDelete(action = OnDeleteAction.SET_NULL)
@@ -129,9 +133,10 @@ public class BoardIssueReport extends BaseTimeEntity {
         this.attachmentsJson = attachmentsJson;
     }
 
-    public void accept(String taskId, User by) {
+    public void accept(String taskId, String checklistItemId, User by) {
         this.status = IssueReportStatus.ACCEPTED;
         this.taskId = taskId;
+        this.checklistItemId = checklistItemId;
         markTriaged(by);
     }
 
@@ -166,6 +171,7 @@ public class BoardIssueReport extends BaseTimeEntity {
         this.snoozeUntil = null;
         this.declineReason = null;
         this.taskId = null;
+        this.checklistItemId = null;
         this.triagedBy = null;
         this.triagedAt = null;
     }

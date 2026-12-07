@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronRight, Inbox, Loader2, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { issueReportAPI } from '../../utils/api';
-import type { Feature, IssueReport } from '../../types';
+import type { IssueReport } from '../../types';
 import type { BoardMember as ShareBoardMember } from '../ShareBoardModal';
 import { SEVERITY_DOT, SEVERITY_LABEL, errMessage } from './issueReportLabels';
 
@@ -13,7 +13,6 @@ interface ReportTrayProps {
   boardId: string;
   /** 새 제보(NEW)만 넘긴다 */
   reports: IssueReport[];
-  features: Feature[];
   members: ShareBoardMember[];
   /** 담을 스프린트 — 없으면 마일스톤 백로그로 만든다 */
   sprintId: string | null;
@@ -27,12 +26,11 @@ interface ReportTrayProps {
 /**
  * 스프린트 업무 리스트 맨 위 "제보함" 묶음 (관리자 전용).
  * 리스트→보드 드래그 담기는 스프린트 보드에서 일부러 없앤 방식이라, 같은 규칙대로 호버 "담기" 버튼으로 담는다.
- * 담기 = 태스크로 전환 + 지금 보고 있는 스프린트에 넣기. 피처는 필수, 담당자는 선택.
+ * 담기 = 그 스프린트 마일스톤의 '{마일스톤명}_이슈' 태스크에 체크리스트로 넣기. 담당자만 고른다.
  */
 export function ReportTray({
   boardId,
   reports,
-  features,
   members,
   sprintId,
   sprintName,
@@ -126,7 +124,6 @@ export function ReportTray({
                 <AddForm
                   boardId={boardId}
                   report={r}
-                  features={features}
                   members={members}
                   sprintId={sprintId}
                   sprintName={sprintName}
@@ -151,13 +148,9 @@ export function ReportTray({
   );
 }
 
-// 연달아 담을 때 같은 피처를 다시 고르지 않게
-let lastFeatureId = '';
-
 function AddForm({
   boardId,
   report,
-  features,
   members,
   sprintId,
   sprintName,
@@ -167,7 +160,6 @@ function AddForm({
 }: {
   boardId: string;
   report: IssueReport;
-  features: Feature[];
   members: ShareBoardMember[];
   sprintId: string | null;
   sprintName: string | null;
@@ -175,25 +167,19 @@ function AddForm({
   onDone: (r: IssueReport) => void;
   onCancel: () => void;
 }) {
-  const [featureId, setFeatureId] = useState(
-    features.some((f) => f.id === lastFeatureId) ? lastFeatureId : '',
-  );
   const [assigneeId, setAssigneeId] = useState('');
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
     setBusy(true);
     try {
-      const res = await issueReportAPI.convert(boardId, report.id, {
-        featureId,
+      const res = await issueReportAPI.accept(boardId, report.id, {
         assigneeId: assigneeId || undefined,
         milestoneId: sprintId ? undefined : (milestoneId ?? undefined),
         sprintId: sprintId ?? undefined,
-        addToCurrentSprint: false,
       });
-      lastFeatureId = featureId;
       toast.success(
-        `${res.task_key} 태스크로 등록했어요${res.sprint_name ? ` · ${res.sprint_name}에 담김` : ''}`,
+        `${res.task_title}에 추가했어요${res.sprint_name ? ` · ${res.sprint_name}` : ''}`,
       );
       onDone(res.report);
     } catch (e) {
@@ -209,24 +195,11 @@ function AddForm({
   return (
     <div className="mx-2 mb-1.5 p-2 rounded-lg border border-foreground/[0.08] bg-bridge-dark flex flex-col gap-1.5">
       <select
-        aria-label="피처"
-        value={featureId}
-        onChange={(e) => setFeatureId(e.target.value)}
-        className={selectClass}
-        autoFocus
-      >
-        <option value="">피처 선택</option>
-        {features.map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.title}
-          </option>
-        ))}
-      </select>
-      <select
         aria-label="담당자"
         value={assigneeId}
         onChange={(e) => setAssigneeId(e.target.value)}
         className={selectClass}
+        autoFocus
       >
         <option value="">담당자 나중에</option>
         {members.map((m) => (
@@ -246,11 +219,11 @@ function AddForm({
         <button
           type="button"
           onClick={submit}
-          disabled={!featureId || busy}
+          disabled={busy}
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold text-white bg-bridge-accent hover:bg-bridge-accent/90 disabled:opacity-50"
         >
           {busy && <Loader2 className="w-3 h-3 animate-spin" />}
-          {sprintName ? `${sprintName}에 담기` : '백로그로 만들기'}
+          {sprintName ? `${sprintName} 이슈에 담기` : '이슈에 담기'}
         </button>
       </div>
     </div>

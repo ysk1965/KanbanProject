@@ -20,6 +20,8 @@ public interface BoardIssueReportRepository extends JpaRepository<BoardIssueRepo
     List<BoardIssueReport> findByTaskIdAndStatusIn(
             @Param("taskId") String taskId, @Param("statuses") List<IssueReportStatus> statuses);
 
+    List<BoardIssueReport> findByChecklistItemIdAndStatus(String checklistItemId, IssueReportStatus status);
+
     Optional<BoardIssueReport> findByBoardIdAndSlackChannelIdAndSlackMessageTs(
             String boardId, String slackChannelId, String slackMessageTs);
 }

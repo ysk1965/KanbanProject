@@ -34,26 +34,23 @@ public class IssueReportRequest {
         private List<String> fileKeys;
     }
 
-    /** 새 태스크로 전환. 담당자를 고르면 제보 제목으로 체크리스트 항목을 만들어 배정한다. */
+    /**
+     * 받아들이기 — 보드의 '이슈' 피처 › '{마일스톤명}_이슈' 태스크(없으면 만든다)에 체크리스트 항목으로 넣는다.
+     * 마일스톤을 비우면 '미지정_이슈' 태스크로 간다.
+     */
     @Getter
     @NoArgsConstructor
     @AllArgsConstructor
-    public static class Convert {
-        @NotBlank(message = "피처를 선택해 주세요")
-        private String featureId;
-
-        /** 비우면 제보 제목 그대로 */
-        @Size(max = 200, message = "Task 제목은 200자 이내여야 합니다")
+    public static class Accept {
+        /** 체크리스트 항목 제목 — 비우면 제보 제목 그대로 */
+        @Size(max = 200, message = "항목 제목은 200자 이내여야 합니다")
         private String title;
 
         private String milestoneId;
 
         private String assigneeId;
 
-        /** 마일스톤의 진행 중 스프린트에 바로 담기 */
-        private boolean addToCurrentSprint;
-
-        /** 이 스프린트에 담기 (스프린트 보드의 업무 리스트에서 담을 때). addToCurrentSprint 보다 우선한다. */
+        /** 이 스프린트에 담기 (스프린트 업무 리스트에서 담을 때). 마일스톤은 이 스프린트의 것으로 맞춘다. */
         private String sprintId;
     }
 

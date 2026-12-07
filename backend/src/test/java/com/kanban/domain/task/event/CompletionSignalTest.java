@@ -19,19 +19,19 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 @DisplayName("태스크 완료 신호 — 완료로 넘어갈 때만 한 번")
-class TaskCompletionSignalTest {
+class CompletionSignalTest {
 
     private final List<Object> events = new ArrayList<>();
     private final Consumer<Object> publisher = events::add;
 
     @BeforeEach
     void bind() {
-        TaskCompletionSignal.bind(publisher);
+        CompletionSignal.bind(publisher);
     }
 
     @AfterEach
     void unbind() {
-        TaskCompletionSignal.unbind(publisher);
+        CompletionSignal.unbind(publisher);
     }
 
     private Task task() {
@@ -76,5 +76,20 @@ class TaskCompletionSignalTest {
         t.moveToSprintColumn(end);
         t.moveToSprintColumn(end);
         assertThat(events).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("체크리스트 항목 complete(): 처음만 발행")
+    void checklistComplete() {
+        com.kanban.domain.checklist.ChecklistItem item = com.kanban.domain.checklist.ChecklistItem.builder()
+                .id("c1")
+                .title("항목")
+                .build();
+        item.complete();
+        item.complete();
+        item.uncomplete();
+        item.complete();
+        assertThat(events)
+                .containsExactly(new ChecklistItemCompletedEvent("c1"), new ChecklistItemCompletedEvent("c1"));
     }
 }
