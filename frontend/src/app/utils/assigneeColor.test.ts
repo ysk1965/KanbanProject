@@ -49,6 +49,7 @@ describe('assigneeColor', () => {
       expect(getAssigneeClasses('alice', 'teal')).toEqual({
         hex: '#14B8A6',
         bg: 'bg-teal-500',
+        bgStrong: 'bg-teal-600',
         bgLight: 'bg-teal-500/20',
         text: 'text-teal-300',
       });
@@ -58,6 +59,7 @@ describe('assigneeColor', () => {
       expect(getAssigneeClasses('alice', '#ff0000')).toEqual({
         hex: '#ff0000',
         bg: '',
+        bgStrong: '',
         bgLight: '',
         text: '',
       });
