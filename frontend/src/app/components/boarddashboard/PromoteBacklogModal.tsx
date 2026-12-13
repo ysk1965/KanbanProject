@@ -9,6 +9,7 @@ import {
   type PromoteSuggestion,
   type TaskResponse,
 } from '../../utils/api';
+import { emitBoardChecklistChanged, emitBoardDataChanged } from '../../utils/boardSync';
 import type { Feature, Milestone, PersonalTask } from '../../types';
 import { getDDay, getTodayDateString } from '../../utils/dateUtils';
 import { getAssigneeHex } from '../../utils/assigneeColor';
@@ -677,6 +678,9 @@ export function PromoteBacklogModal({
         }
       }
 
+      // 승격은 서버가 태스크/체크리스트 항목을 만든다 — 페이지(칸반·피쳐 모달·카드 카운트)에도 반영
+      if (target === 'TASK') emitBoardDataChanged();
+      if (target === 'CHECKLIST_ITEM') emitBoardChecklistChanged(taskId);
       if (target === 'TASK') pushRecent(boardId, target, featureId);
       if (target === 'CHECKLIST_ITEM') pushRecent(boardId, target, taskId);
 

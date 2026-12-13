@@ -39,6 +39,7 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { managementService, ManagementFilter, milestoneService } from '../utils/services';
+import { emitBoardTaskPatched } from '../utils/boardSync';
 import type {
   ManagementStatistics,
   MilestoneHealth,
@@ -562,6 +563,7 @@ function MilestoneHealthSection({
       await taskService.updateTask(boardId, taskId, {
         estimated_minutes: minutes,
       });
+      emitBoardTaskPatched(taskId, { estimated_minutes: minutes ?? undefined });
       setEditingTask(null);
       setEditingMinutes('');
       onRefresh();

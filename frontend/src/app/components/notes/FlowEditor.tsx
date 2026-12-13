@@ -80,6 +80,7 @@ import { IconButton } from '../ui/IconButton';
 import { MotionModal } from '../ui/MotionModal';
 import { ImageVoteListModal } from '../vote/ImageVoteListModal';
 import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { formatDateTime } from '../../utils/dateUtils';
 import { downloadPhoto } from '../../utils/nativeDownload';
 import { fileAPI, imageVoteAPI } from '../../utils/api';
@@ -349,7 +350,7 @@ const NodeComment = memo(function NodeComment({ id, comment }: { id: string; com
       </button>
       {open && (
         <div
-          className="absolute bottom-7 right-0 w-44 bg-bridge-surface border border-foreground/10 rounded-lg p-2 shadow-2xl shadow-black/50"
+          className="absolute bottom-7 right-0 w-44 bg-bridge-surface border border-foreground/10 rounded-lg p-2 shadow-2xl shadow-black/20 dark:shadow-black/50"
           onClick={(e) => e.stopPropagation()}
         >
           {editing && canEdit ? (
@@ -370,7 +371,7 @@ const NodeComment = memo(function NodeComment({ id, comment }: { id: string; com
             />
           ) : (
             <div
-              className="text-xs text-slate-300 whitespace-pre-wrap break-words leading-relaxed cursor-text"
+              className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap break-words leading-relaxed cursor-text"
               onClick={() => {
                 if (!canEdit) return;
                 setDraft(comment ?? '');
@@ -405,7 +406,7 @@ const TextNode = memo(function TextNode({ id, data, selected }: NodeProps) {
 
   return (
     <div
-      className="group relative w-full h-full rounded-xl border border-foreground/10 bg-bridge-obsidian shadow-lg px-3.5 py-3"
+      className="group relative w-full h-full rounded-xl border border-foreground/10 bg-bridge-obsidian shadow-sm dark:shadow-lg px-3.5 py-3"
       style={{ minWidth: 180 }}
       onDoubleClick={() => {
         if (!canEdit) return;
@@ -458,7 +459,7 @@ const TextNode = memo(function TextNode({ id, data, selected }: NodeProps) {
             onChange={(e) => setDraftBody(e.target.value)}
             placeholder="내용"
             rows={3}
-            className="nodrag nowheel flex-1 min-h-0 bg-transparent outline-none resize-none text-xs text-slate-300 custom-scrollbar"
+            className="nodrag nowheel flex-1 min-h-0 bg-transparent outline-none resize-none text-xs text-slate-600 dark:text-slate-300 custom-scrollbar"
             onBlur={commit}
             onKeyDown={(e) => {
               if (e.key === 'Escape') setEditing(false);
@@ -623,7 +624,7 @@ const ShapeNode = memo(function ShapeNode({ id, data, selected }: NodeProps) {
           />
           <button
             type="button"
-            className="absolute top-1 right-1 z-10 text-[9px] font-bold px-1 rounded bg-foreground/10 text-slate-300 hover:text-foreground"
+            className="absolute top-1 right-1 z-10 text-[9px] font-bold px-1 rounded bg-foreground/10 text-slate-500 dark:text-slate-300 hover:text-foreground"
             onClick={(e) => {
               e.stopPropagation();
               cycleShape(id);
@@ -677,7 +678,10 @@ function MediaCaptionEditor({
     updateNodeData(id, { caption: draft.trim() });
     onDone();
   };
-  const base = variant === 'image' ? 'text-[11px] text-white' : 'text-[11px] text-slate-200';
+  const base =
+    variant === 'image'
+      ? 'text-[11px] text-white'
+      : 'text-[11px] text-slate-700 dark:text-slate-200';
   return (
     <input
       autoFocus
@@ -708,6 +712,8 @@ const ImageNode = memo(function ImageNode({ id, data, selected }: NodeProps) {
   const locked = (data as { locked?: boolean }).locked;
   const comment = (data as { comment?: string }).comment;
   const [editingCaption, setEditingCaption] = useState(false);
+  // 로딩 중엔 빈 카드 대신 스피너 — url 이 바뀌면 다시 로딩 상태로
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
   return (
     <div
       className="group relative w-full h-full"
@@ -729,14 +735,23 @@ const ImageNode = memo(function ImageNode({ id, data, selected }: NodeProps) {
       <LockBadge locked={locked} />
       <NodeComment id={id} comment={comment} />
       {/* 미디어 프레임 — 클리핑은 여기서만 (X 버튼은 바깥에 남아 잘리지 않음) */}
-      <div className="relative w-full h-full rounded-xl border border-foreground/10 bg-bridge-obsidian shadow-lg overflow-hidden">
+      <div className="relative w-full h-full rounded-xl border border-foreground/10 bg-bridge-obsidian shadow-sm dark:shadow-lg overflow-hidden">
         {url ? (
-          <img
-            src={url}
-            alt={caption || 'image'}
-            className="w-full h-full object-contain bg-black pointer-events-none select-none"
-            draggable={false}
-          />
+          <>
+            <img
+              src={url}
+              alt={caption || 'image'}
+              className="w-full h-full object-contain pointer-events-none select-none"
+              draggable={false}
+              onLoad={() => setLoadedUrl(url)}
+              onError={() => setLoadedUrl(url)}
+            />
+            {loadedUrl !== url && (
+              <div className="absolute inset-0 flex items-center justify-center bg-foreground/[0.03] animate-pulse pointer-events-none">
+                <Loader2 className="w-5 h-5 animate-spin text-bridge-accent" />
+              </div>
+            )}
+          </>
         ) : (
           <div className="w-full h-full flex items-center justify-center text-slate-500">
             <ImageIcon className="w-6 h-6" />
@@ -789,7 +804,7 @@ const VideoNode = memo(function VideoNode({ id, data, selected }: NodeProps) {
       <LockBadge locked={locked} />
       <NodeComment id={id} comment={comment} />
       {/* 미디어 프레임 — 클리핑은 여기서만 (X 버튼은 바깥에 남아 잘리지 않음) */}
-      <div className="relative w-full h-full rounded-xl border border-foreground/10 bg-bridge-obsidian shadow-lg overflow-hidden flex flex-col">
+      <div className="relative w-full h-full rounded-xl border border-foreground/10 bg-bridge-obsidian shadow-sm dark:shadow-lg overflow-hidden flex flex-col">
         {url ? (
           <video src={url} controls className="w-full flex-1 min-h-0 object-contain bg-black" />
         ) : (
@@ -867,7 +882,7 @@ const SpriteNode = memo(function SpriteNode({ id, data, selected }: NodeProps) {
       <LockBadge locked={locked} />
       <NodeComment id={id} comment={comment} />
       {/* 미디어 프레임 — 클리핑은 여기서만 (X 버튼은 바깥에 남아 잘리지 않음) */}
-      <div className="relative w-full h-full rounded-xl border border-foreground/10 bg-bridge-obsidian shadow-lg overflow-hidden">
+      <div className="relative w-full h-full rounded-xl border border-foreground/10 bg-bridge-obsidian shadow-sm dark:shadow-lg overflow-hidden">
         {frames.length > 0 ? (
           // 모든 프레임을 한 번씩만 로드·디코드해두고 보이기/숨기기만 토글한다.
           // (프레임마다 src를 바꾸면 네트워크 로드 지연으로 첫 프레임에 멈춤)
@@ -876,7 +891,7 @@ const SpriteNode = memo(function SpriteNode({ id, data, selected }: NodeProps) {
               key={`${i}-${src}`}
               src={src}
               alt={caption || 'sprite'}
-              className="absolute inset-0 w-full h-full object-contain bg-black pointer-events-none select-none"
+              className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
               style={{ visibility: i === idx ? 'visible' : 'hidden' }}
               draggable={false}
             />
@@ -1494,6 +1509,7 @@ function FlowCanvas({
 }: FlowEditorProps) {
   const { t } = useTranslation();
   const { currentUser } = useAuth();
+  const { isDark } = useTheme();
   const { screenToFlowPosition } = useReactFlow();
 
   const [title, setTitle] = useState(note.title);
@@ -2761,7 +2777,7 @@ function FlowCanvas({
             onNodeContextMenu={editable ? handleNodeContextMenu : undefined}
             onPaneContextMenu={editable ? handlePaneContextMenu : undefined}
             nodeTypes={nodeTypes}
-            colorMode="dark"
+            colorMode={isDark ? 'dark' : 'light'}
             fitView
             minZoom={0.1}
             maxZoom={8}
@@ -2779,20 +2795,7 @@ function FlowCanvas({
             }}
             proOptions={{ hideAttribution: true }}
           >
-            <Background gap={24} color="rgba(255,255,255,0.07)" />
-            <Controls
-              showInteractive={false}
-              className="!bg-bridge-obsidian/90 !border !border-foreground/[0.08] !rounded-lg"
-            />
-            <MiniMap
-              pannable
-              zoomable
-              className="!bg-bridge-dark/90 !border !border-foreground/[0.08] !rounded-lg"
-              nodeColor={(n) =>
-                (n.data as { color?: string }).color || (n.type === 'video' ? '#f472b6' : '#6366F1')
-              }
-              maskColor="rgba(13,17,26,0.6)"
-            />
+            <FlowCanvasChrome isDark={isDark} />
           </ReactFlow>
         </div>
 
@@ -3101,15 +3104,42 @@ export default function FlowEditor(props: FlowEditorProps) {
 }
 
 // ────────────────────────────────────────────────────────────
+// 캔버스 크롬 — 배경 점 · 줌 컨트롤 · 미니맵 (앱 테마 따라감)
+//   라이트: 순백 대신 bridge-surface 회색 작업대 — 흰 배경 원화 카드가 묻히지 않게
+// ────────────────────────────────────────────────────────────
+function FlowCanvasChrome({ isDark }: { isDark: boolean }) {
+  return (
+    <>
+      <Background
+        gap={24}
+        color={isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.09)'}
+        bgColor={isDark ? undefined : 'var(--bridge-surface)'}
+      />
+      <Controls
+        showInteractive={false}
+        className="!bg-bridge-obsidian/90 !border !border-foreground/[0.08] !rounded-lg"
+      />
+      <MiniMap
+        pannable
+        zoomable
+        className="!bg-bridge-dark/90 !border !border-foreground/[0.08] !rounded-lg"
+        nodeColor={(n) =>
+          (n.data as { color?: string }).color || (n.type === 'video' ? '#f472b6' : '#6366F1')
+        }
+        maskColor={isDark ? 'rgba(13,17,26,0.6)' : 'rgba(240,240,236,0.72)'}
+        maskStrokeColor="rgba(99,102,241,0.5)"
+        maskStrokeWidth={2}
+      />
+    </>
+  );
+}
+
+// ────────────────────────────────────────────────────────────
 // 읽기 전용 뷰 (공유 페이지 등) — note.content 스냅샷을 그대로 렌더
 // ────────────────────────────────────────────────────────────
-function FlowReadOnlyCanvas({
-  content,
-  isDark = true,
-}: {
-  content: string | null;
-  isDark?: boolean;
-}) {
+function FlowReadOnlyCanvas({ content, isDark }: { content: string | null; isDark?: boolean }) {
+  const { isDark: themeIsDark } = useTheme();
+  const dark = isDark ?? themeIsDark;
   const { nodes, edges } = useMemo(() => deserialize(content), [content]);
   const ctx = useMemo<FlowCtx>(
     () => ({
@@ -3129,7 +3159,7 @@ function FlowReadOnlyCanvas({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        colorMode={isDark ? 'dark' : 'light'}
+        colorMode={dark ? 'dark' : 'light'}
         fitView
         minZoom={0.1}
         maxZoom={8}
@@ -3144,32 +3174,13 @@ function FlowReadOnlyCanvas({
           style: { stroke: '#6366F1', strokeWidth: 2 },
         }}
       >
-        <Background gap={24} color="rgba(255,255,255,0.07)" />
-        <Controls
-          showInteractive={false}
-          className="!bg-bridge-obsidian/90 !border !border-foreground/[0.08] !rounded-lg"
-        />
-        <MiniMap
-          pannable
-          zoomable
-          className="!bg-bridge-dark/90 !border !border-foreground/[0.08] !rounded-lg"
-          nodeColor={(n) =>
-            (n.data as { color?: string }).color || (n.type === 'video' ? '#f472b6' : '#6366F1')
-          }
-          maskColor="rgba(13,17,26,0.6)"
-        />
+        <FlowCanvasChrome isDark={dark} />
       </ReactFlow>
     </FlowContext.Provider>
   );
 }
 
-export function FlowReadOnly({
-  content,
-  isDark = true,
-}: {
-  content: string | null;
-  isDark?: boolean;
-}) {
+export function FlowReadOnly({ content, isDark }: { content: string | null; isDark?: boolean }) {
   return (
     <ReactFlowProvider>
       <FlowReadOnlyCanvas content={content} isDark={isDark} />

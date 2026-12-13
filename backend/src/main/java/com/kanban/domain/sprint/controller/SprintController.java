@@ -5,12 +5,11 @@ import com.kanban.domain.sprint.dto.SprintResponse;
 import com.kanban.domain.sprint.service.SprintService;
 import com.kanban.global.security.UserPrincipal;
 import jakarta.validation.Valid;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/boards/{boardId}")
@@ -24,8 +23,7 @@ public class SprintController {
     public ResponseEntity<SprintResponse.Board> getSprintBoard(
             @PathVariable String boardId,
             @PathVariable String milestoneId,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(sprintService.getSprintBoard(boardId, milestoneId, userPrincipal.getUserId()));
     }
 
@@ -35,9 +33,7 @@ public class SprintController {
      */
     @PostMapping("/jira/seen")
     public ResponseEntity<Void> markJiraSeen(
-            @PathVariable String boardId,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @PathVariable String boardId, @AuthenticationPrincipal UserPrincipal userPrincipal) {
         sprintService.markJiraSeen(boardId, userPrincipal.getUserId());
         return ResponseEntity.noContent().build();
     }
@@ -47,10 +43,8 @@ public class SprintController {
     public ResponseEntity<List<SprintResponse.ItemCard>> getMilestoneConsole(
             @PathVariable String boardId,
             @PathVariable String milestoneId,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
-        return ResponseEntity.ok(
-                sprintService.getMilestoneConsole(boardId, milestoneId, userPrincipal.getUserId()));
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
+        return ResponseEntity.ok(sprintService.getMilestoneConsole(boardId, milestoneId, userPrincipal.getUserId()));
     }
 
     /** 스프린트 모드 on/off (관리자) — off 시 담긴 카드 병합 */
@@ -59,8 +53,7 @@ public class SprintController {
             @PathVariable String boardId,
             @PathVariable String milestoneId,
             @Valid @RequestBody SprintRequest.ToggleMode request,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(
                 sprintService.toggleSprintMode(boardId, milestoneId, request.getEnabled(), userPrincipal.getUserId()));
     }
@@ -71,8 +64,7 @@ public class SprintController {
             @PathVariable String boardId,
             @PathVariable String sprintId,
             @Valid @RequestBody SprintRequest.AddTask request,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(
                 sprintService.addTask(boardId, sprintId, request.getTaskId(), userPrincipal.getUserId()));
     }
@@ -85,8 +77,12 @@ public class SprintController {
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestBody SprintRequest.UpdateSprint request) {
         return ResponseEntity.ok(sprintService.updateSprint(
-                boardId, sprintId, request.getName(),
-                request.getStartDate(), request.getEndDate(), principal.getUserId()));
+                boardId,
+                sprintId,
+                request.getName(),
+                request.getStartDate(),
+                request.getEndDate(),
+                principal.getUserId()));
     }
 
     /** 태스크 빼기 (백로그로 복귀) */
@@ -95,10 +91,8 @@ public class SprintController {
             @PathVariable String boardId,
             @PathVariable String sprintId,
             @PathVariable String taskId,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
-        return ResponseEntity.ok(
-                sprintService.removeTask(boardId, sprintId, taskId, userPrincipal.getUserId()));
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
+        return ResponseEntity.ok(sprintService.removeTask(boardId, sprintId, taskId, userPrincipal.getUserId()));
     }
 
     /** 카드 컬럼 이동 (드래그) — END 컬럼 도달 = 스프린트 상의 완료 */
@@ -107,8 +101,7 @@ public class SprintController {
             @PathVariable String boardId,
             @PathVariable String taskId,
             @Valid @RequestBody SprintRequest.MoveColumn request,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(
                 sprintService.moveToColumn(boardId, taskId, request.getColumnId(), userPrincipal.getUserId()));
     }
@@ -121,8 +114,7 @@ public class SprintController {
             @PathVariable String boardId,
             @PathVariable String milestoneId,
             @Valid @RequestBody SprintRequest.CreateColumn request,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(sprintService.createColumn(
                 boardId, milestoneId, request.getName(), request.getColor(), userPrincipal.getUserId()));
     }
@@ -133,8 +125,7 @@ public class SprintController {
             @PathVariable String boardId,
             @PathVariable String columnId,
             @Valid @RequestBody SprintRequest.UpdateColumn request,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(sprintService.updateColumn(
                 boardId, columnId, request.getName(), request.getColor(), userPrincipal.getUserId()));
     }
@@ -144,8 +135,7 @@ public class SprintController {
     public ResponseEntity<SprintResponse.Board> deleteColumn(
             @PathVariable String boardId,
             @PathVariable String columnId,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(sprintService.deleteColumn(boardId, columnId, userPrincipal.getUserId()));
     }
 
@@ -155,10 +145,9 @@ public class SprintController {
             @PathVariable String boardId,
             @PathVariable String milestoneId,
             @Valid @RequestBody SprintRequest.ReorderColumns request,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
-        return ResponseEntity.ok(sprintService.reorderColumns(
-                boardId, milestoneId, request.getColumnIds(), userPrincipal.getUserId()));
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
+        return ResponseEntity.ok(
+                sprintService.reorderColumns(boardId, milestoneId, request.getColumnIds(), userPrincipal.getUserId()));
     }
 
     /**
@@ -170,11 +159,30 @@ public class SprintController {
             @PathVariable String boardId,
             @PathVariable String milestoneId,
             @Valid @RequestBody SprintRequest.Split request,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(sprintService.splitSprints(
-                boardId, milestoneId, request.getCount(), request.getBoundaries(),
-                request.getTaskDistribution(), userPrincipal.getUserId()));
+                boardId,
+                milestoneId,
+                request.getCount(),
+                request.getBoundaries(),
+                request.getTaskDistribution(),
+                userPrincipal.getUserId()));
+    }
+
+    /** 분할 미리보기 — 저장 없이 기간별 배치 장수만 (관리자). 본문은 sprint-split 과 같다. */
+    @PostMapping("/milestones/{milestoneId}/sprint-split/preview")
+    public ResponseEntity<SprintResponse.SplitPreview> previewSplit(
+            @PathVariable String boardId,
+            @PathVariable String milestoneId,
+            @Valid @RequestBody SprintRequest.Split request,
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
+        return ResponseEntity.ok(sprintService.previewSplit(
+                boardId,
+                milestoneId,
+                request.getCount(),
+                request.getBoundaries(),
+                request.getTaskDistribution(),
+                userPrincipal.getUserId()));
     }
 
     /**
@@ -186,10 +194,10 @@ public class SprintController {
             @PathVariable String boardId,
             @PathVariable String sprintId,
             @RequestBody(required = false) SprintRequest.PushUnfinished request,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(sprintService.pushUnfinished(
-                boardId, sprintId,
+                boardId,
+                sprintId,
                 request != null ? request.getItemIds() : null,
                 request != null ? request.getTaskIds() : null,
                 userPrincipal.getUserId()));
@@ -200,8 +208,7 @@ public class SprintController {
     public ResponseEntity<SprintResponse.Board> setChecklistSprint(
             @PathVariable String boardId,
             @Valid @RequestBody SprintRequest.SetChecklistSprint request,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(sprintService.setChecklistSprint(
                 boardId, request.getItemIds(), request.getSprintId(), userPrincipal.getUserId()));
     }
@@ -211,8 +218,7 @@ public class SprintController {
     public ResponseEntity<List<SprintResponse.ItemCard>> getSprintTasks(
             @PathVariable String boardId,
             @PathVariable String sprintId,
-            @AuthenticationPrincipal UserPrincipal userPrincipal
-    ) {
+            @AuthenticationPrincipal UserPrincipal userPrincipal) {
         return ResponseEntity.ok(sprintService.getSprintTasks(boardId, sprintId, userPrincipal.getUserId()));
     }
 }

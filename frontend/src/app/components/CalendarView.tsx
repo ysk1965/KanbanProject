@@ -253,18 +253,8 @@ export function CalendarView({
       day.orphanTasks = orphans;
     });
 
-    features.forEach((f) => {
-      if (!f.due_date) return;
-      const dk = f.due_date.substring(0, 10);
-      const day = ensureDay(dk);
-      const alreadyHasFeature = day.featureGroups.some((g) => g.feature.id === f.id);
-      if (!alreadyHasFeature) {
-        day.featureGroups.unshift({ feature: f, tasks: [] });
-      }
-    });
-
     return map;
-  }, [features, tasks, calendarDays, featureMap]);
+  }, [tasks, calendarDays, featureMap]);
 
   // ── feature date ranges (for multi-day spanning bars) ──
   const featureDateRanges = useMemo(() => {
@@ -290,19 +280,8 @@ export function CalendarView({
         if (hi > r.maxDate) r.maxDate = new Date(hi.getTime());
       }
     });
-    features.forEach((f) => {
-      if (!f.due_date) return;
-      const d = parseLocalDate(f.due_date.substring(0, 10));
-      if (!ranges.has(f.id)) {
-        ranges.set(f.id, { feature: f, minDate: d, maxDate: d });
-      } else {
-        const r = ranges.get(f.id)!;
-        if (d < r.minDate) r.minDate = new Date(d.getTime());
-        if (d > r.maxDate) r.maxDate = new Date(d.getTime());
-      }
-    });
     return ranges;
-  }, [features, tasks, featureMap]);
+  }, [tasks, featureMap]);
 
   // ── week rows ──
   const weekRows = useMemo(() => {
@@ -592,9 +571,6 @@ export function CalendarView({
                             const isEnd = colIdx === span.endCol;
                             const isVisualStart = isStart && !span.continuesLeft;
                             const isVisualEnd = isEnd && !span.continuesRight;
-                            const isFeatureDueDay =
-                              span.feature.due_date &&
-                              span.feature.due_date.substring(0, 10) === dateKey;
 
                             return (
                               <button
@@ -628,11 +604,6 @@ export function CalendarView({
                                 {isStart && (
                                   <span className="truncate text-xs font-medium text-foreground">
                                     {span.feature.title}
-                                  </span>
-                                )}
-                                {isFeatureDueDay && (
-                                  <span className="ml-auto text-xs px-1 py-px rounded bg-foreground/10 text-zinc-400 shrink-0">
-                                    D-Day
                                   </span>
                                 )}
                                 {isEnd && span.feature.status === 'COMPLETED' && (
@@ -698,8 +669,6 @@ export function CalendarView({
                           const f = group.feature;
                           const visibleTasks = group.tasks.slice(0, MAX_TASKS_PER_FEATURE);
                           const hiddenTaskCount = group.tasks.length - MAX_TASKS_PER_FEATURE;
-                          const isFeatureDueDay =
-                            f.due_date && f.due_date.substring(0, 10) === dateKey;
 
                           return (
                             <div key={f.id} className="space-y-0.5">
@@ -722,11 +691,6 @@ export function CalendarView({
                                 <span className="truncate text-xs font-medium text-foreground group-hover/fh:text-foreground">
                                   {f.title}
                                 </span>
-                                {isFeatureDueDay && (
-                                  <span className="ml-auto text-xs px-1 py-px rounded bg-foreground/10 text-zinc-400 shrink-0">
-                                    D-Day
-                                  </span>
-                                )}
                                 {f.status === 'COMPLETED' && (
                                   <CheckCircle2
                                     size={11}
@@ -866,8 +830,6 @@ export function CalendarView({
             <div className="flex-1 overflow-y-auto px-4 md:px-6 py-3 md:py-4 space-y-3 md:space-y-4">
               {modalDayData.featureGroups.map((group) => {
                 const f = group.feature;
-                const isFeatureDueDay =
-                  f.due_date && f.due_date.substring(0, 10) === modalDate.dateKey;
 
                 return (
                   <div key={f.id} className="space-y-1.5">
@@ -891,11 +853,6 @@ export function CalendarView({
                       <span className="truncate text-sm font-medium text-foreground group-hover/fh:text-foreground">
                         {f.title}
                       </span>
-                      {isFeatureDueDay && (
-                        <span className="ml-auto text-xs px-1.5 py-0.5 rounded bg-foreground/10 text-zinc-400 shrink-0 font-medium">
-                          D-Day
-                        </span>
-                      )}
                       {f.status === 'COMPLETED' && (
                         <CheckCircle2 size={14} className="ml-auto shrink-0 text-emerald-400" />
                       )}

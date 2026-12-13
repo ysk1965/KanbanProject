@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import type { Milestone, SprintItemCard } from '../../types';
 import { sprintAPI } from '../../utils/api';
 import { taskService } from '../../utils/services';
+import { emitBoardTaskCreated } from '../../utils/boardSync';
 import { getAssigneeHex, getInitials } from '../../utils/assigneeColor';
 import { IconButton } from '../ui/IconButton';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
@@ -261,7 +262,12 @@ export function MilestoneFeatureStrip({
     if (!title || creating) return;
     setCreating(true);
     try {
-      await taskService.createTask(boardId, featureId, { title, milestone_id: milestone.id });
+      const created = await taskService.createTask(boardId, featureId, {
+        title,
+        milestone_id: milestone.id,
+      });
+      // 피쳐 상세 모달·블록 보드(페이지 tasks)에도 반영 — 같은 탭 WS 이벤트는 페이지가 버린다
+      emitBoardTaskCreated(created);
       setNewTitle('');
       setAddingFor(null);
       await load();

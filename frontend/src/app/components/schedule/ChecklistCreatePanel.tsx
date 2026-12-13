@@ -10,6 +10,7 @@ import {
   checklistAPI,
   ChecklistItemResponse,
 } from '../../utils/api';
+import { emitBoardDataChanged } from '../../utils/boardSync';
 import { MotionModal } from '../ui/MotionModal';
 
 // ─── 공용 체크리스트 생성 패널 ───────────────────────────────────────────────
@@ -389,6 +390,8 @@ export function ChecklistCreatePanel({
       // 미분류/피처 미선택 → no feature → goes to inbox
 
       const item = await boardChecklistAPI.createFromWorkload(boardId, payload);
+      // 새 피쳐·태스크가 함께 생길 수 있다 — 페이지 features/tasks 전체 재조회
+      emitBoardDataChanged();
       await onCreated(item);
     } catch (err) {
       console.error('Failed to create checklist item:', err);

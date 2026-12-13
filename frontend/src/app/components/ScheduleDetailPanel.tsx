@@ -32,6 +32,7 @@ import {
   meetingAPI,
   MeetingDetail,
 } from '../utils/api';
+import { emitBoardChecklistChanged } from '../utils/boardSync';
 import { format } from 'date-fns';
 import { ko } from 'date-fns/locale';
 import { ScheduleDisplayMode } from './ScheduleSettingsModal';
@@ -331,6 +332,7 @@ export function ScheduleDetailPanel({
 
     try {
       await checklistAPI.toggleItem(boardId, task.id, checklist.id);
+      emitBoardChecklistChanged(task.id);
       onChecklistToggle();
     } catch (error) {
       // 실패 시 원래 상태로 롤백
@@ -1057,6 +1059,7 @@ export function ScheduleDetailPanel({
                             );
                             try {
                               await checklistAPI.toggleItem(boardId, task.id, item.id);
+                              emitBoardChecklistChanged(task.id);
                               onChecklistToggle(); // 데일리 체크리스트 새로고침
                             } catch (error) {
                               // Rollback on error

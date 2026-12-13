@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { issueReportAPI } from '../../utils/api';
+import { emitBoardDataChanged } from '../../utils/boardSync';
 import { formatDateTime, formatRelativeTime } from '../../utils/dateUtils';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import type { IssueReport, IssueReportSuggestion, Task } from '../../types';
@@ -422,6 +423,8 @@ function ReportDetail({
         assigneeId: assigneeId || undefined,
       });
       lastChoice[boardId] = { milestoneId, assigneeId };
+      // 수락은 서버가 이슈 태스크·체크리스트를 만든다 — 페이지 tasks 재조회
+      emitBoardDataChanged();
       onUpsert(res.report);
       toast.success(
         `${res.task_title}에 추가했어요${res.sprint_name ? ` · ${res.sprint_name}` : ''}`,

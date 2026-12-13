@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useTheme } from '../contexts/ThemeContext';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -110,6 +111,10 @@ const MEMO_COLORS = ['#6366F1', '#2DD4BF', '#f43f5e', '#f59e0b', '#a855f7', '#10
 // 단일 소스: utils/milestoneColor.ts (12색, 인접 대비 최적화)
 const MILESTONE_COLORS = MILESTONE_PALETTE.map((c) => c.hex);
 
+// 마일스톤 색 글자 — 팔레트가 400톤이라 라이트(흰 카드)에선 잉크 쪽으로 어둡게 섞어 대비 확보
+const msInk = (hex: string, isDark: boolean) =>
+  isDark ? hex : `color-mix(in srgb, ${hex} 62%, #1f2330)`;
+
 // 마일스톤 필터에서 "미배정"(마일스톤 없는 태스크/피처)을 가리키는 키
 const UNASSIGNED_MS = '__none__';
 
@@ -199,7 +204,7 @@ function TaskRow({ task, onTaskClick }: { task: Task; onTaskClick: (task: Task) 
       }}
     >
       {task.completed ? (
-        <CheckCircle2 className="w-3 h-3 shrink-0 text-emerald-400" />
+        <CheckCircle2 className="w-3 h-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
       ) : (
         <Circle className="w-3 h-3 shrink-0 text-slate-500" />
       )}
@@ -214,7 +219,7 @@ function TaskRow({ task, onTaskClick }: { task: Task; onTaskClick: (task: Task) 
         <span
           className={`text-[9px] font-bold shrink-0 px-1.5 py-0.5 rounded ${
             clDone === clTotal
-              ? 'bg-emerald-500/10 text-emerald-400'
+              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
               : 'bg-foreground/[0.05] text-slate-500'
           }`}
         >
@@ -228,6 +233,7 @@ function TaskRow({ task, onTaskClick }: { task: Task; onTaskClick: (task: Task) 
 // ────────────────────────────────────────────────────────────
 const FeatureNode = memo(function FeatureNode({ id, data }: NodeProps) {
   const { t } = useTranslation();
+  const { isDark } = useTheme();
   const {
     featuresById,
     featureMilestonesMap,
@@ -309,7 +315,7 @@ const FeatureNode = memo(function FeatureNode({ id, data }: NodeProps) {
 
   return (
     <div
-      className="group relative rounded-2xl border border-foreground/10 bg-bridge-obsidian shadow-lg cursor-pointer hover:border-bridge-accent/60"
+      className="group relative rounded-2xl border border-foreground/10 bg-bridge-obsidian shadow-[0_1px_2px_rgba(31,35,48,0.06),0_6px_16px_rgba(31,35,48,0.06)] dark:shadow-lg cursor-pointer hover:border-bridge-accent/60"
       style={{
         width: FEATURE_NODE_WIDTH,
         opacity: nodeDim ? 0.2 : 1,
@@ -380,7 +386,7 @@ const FeatureNode = memo(function FeatureNode({ id, data }: NodeProps) {
                   key={ms.id}
                   className="inline-flex items-center gap-1 max-w-full px-1.5 py-0.5 rounded-full text-[10px] font-bold"
                   style={{
-                    color: msColor,
+                    color: msInk(msColor, isDark),
                     backgroundColor: `${msColor}26`,
                     opacity: msDim ? 0.35 : 1,
                     textDecoration: msDim ? 'line-through' : undefined,
@@ -445,11 +451,14 @@ const FeatureNode = memo(function FeatureNode({ id, data }: NodeProps) {
                           />
                           <span
                             className="text-[9px] font-bold whitespace-nowrap"
-                            style={{ color: msColor }}
+                            style={{ color: msInk(msColor, isDark) }}
                           >
                             {group.ms?.title ?? '미배정'}
                           </span>
-                          <span className="text-[9px] font-bold" style={{ color: `${msColor}99` }}>
+                          <span
+                            className="text-[9px] font-bold"
+                            style={{ color: msInk(msColor, isDark), opacity: 0.6 }}
+                          >
                             {groupDone}/{group.tasks.length}
                           </span>
                           <span
@@ -487,6 +496,7 @@ const MEMO_BASE_FONT = 12;
 const MemoNode = memo(function MemoNode({ id, data, selected, width, height }: NodeProps) {
   const { t } = useTranslation();
   const { canEdit, renameMemo, recolorMemo, deleteNode, openNodeMenu } = useMindMap();
+  const { isDark } = useTheme();
   const label = (data as { label?: string }).label || '';
   const color = (data as { color?: string }).color || '#6366F1';
   const locked = !!(data as { locked?: boolean }).locked;
@@ -509,7 +519,15 @@ const MemoNode = memo(function MemoNode({ id, data, selected, width, height }: N
   return (
     <div
       className="group relative w-full h-full rounded-xl border-[1.5px] border-dashed px-3.5 py-2.5 text-xs font-bold shadow-md"
-      style={{ borderColor: color, color, background: 'rgba(30,42,66,0.55)' }}
+      style={
+        isDark
+          ? { borderColor: color, color, background: 'rgba(30,42,66,0.55)' }
+          : {
+              borderColor: color,
+              color: `color-mix(in srgb, ${color} 75%, #1f2330)`,
+              background: `color-mix(in srgb, ${color} 7%, #ffffff)`,
+            }
+      }
       onDoubleClick={() => {
         if (!canEdit) return;
         setDraft(label);
@@ -769,6 +787,7 @@ function MindMapCanvas({
   loadDocument,
 }: MindMapViewProps) {
   const { t } = useTranslation();
+  const { isDark } = useTheme();
   const { screenToFlowPosition } = useReactFlow();
   const [addFeatureOpen, setAddFeatureOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -1887,7 +1906,7 @@ function MindMapCanvas({
             onConnect={onConnect}
             onSelectionContextMenu={openSelectionMenu}
             nodeTypes={nodeTypes}
-            colorMode="dark"
+            colorMode={isDark ? 'dark' : 'light'}
             fitView
             nodesDraggable={canEdit}
             nodesConnectable={canEdit}
@@ -1898,12 +1917,19 @@ function MindMapCanvas({
             multiSelectionKeyCode={['Shift', 'Meta']}
             deleteKeyCode={canEdit ? ['Backspace', 'Delete'] : null}
             defaultEdgeOptions={{
-              style: { stroke: 'rgba(148,163,184,0.5)', strokeWidth: 2 },
+              style: {
+                stroke: isDark ? 'rgba(148,163,184,0.5)' : 'rgba(100,116,139,0.45)',
+                strokeWidth: 2,
+              },
               interactionWidth: 20,
             }}
             proOptions={{ hideAttribution: true }}
           >
-            <Background gap={24} color="rgba(255,255,255,0.07)" />
+            <Background
+              gap={24}
+              bgColor={isDark ? undefined : 'var(--bridge-dark)'}
+              color={isDark ? 'rgba(255,255,255,0.07)' : 'rgba(31,35,48,0.12)'}
+            />
             <Controls
               showInteractive={false}
               className="!bg-bridge-obsidian/90 !border !border-foreground/[0.08] !rounded-lg"
@@ -1918,7 +1944,7 @@ function MindMapCanvas({
                   : featuresById.get((n.data as { feature_id?: string }).feature_id || '')?.color ||
                     '#6366F1'
               }
-              maskColor="rgba(13,17,26,0.6)"
+              maskColor={isDark ? 'rgba(13,17,26,0.6)' : 'rgba(251,251,249,0.65)'}
             />
           </ReactFlow>
         </div>
@@ -1926,7 +1952,7 @@ function MindMapCanvas({
       {/* 핸들: 노드 hover 시에만 표시 */}
       <style>{`
         .react-flow__handle.mm-handle{
-          width:9px;height:9px;background:#6366F1;border:2px solid #151B28;opacity:0;transition:opacity .15s;
+          width:9px;height:9px;background:#6366F1;border:2px solid var(--bridge-obsidian);opacity:0;transition:opacity .15s;
         }
         .react-flow .react-flow__node:hover .mm-handle{opacity:1}
         /* 선택 도구(pointer) 모드 — 빈 캔버스에서 crosshair 커서 */

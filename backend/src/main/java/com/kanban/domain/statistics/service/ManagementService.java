@@ -13,22 +13,17 @@ import com.kanban.domain.feature.FeatureRepository;
 import com.kanban.domain.milestone.Milestone;
 import com.kanban.domain.milestone.MilestoneAllocation;
 import com.kanban.domain.milestone.MilestoneAllocationRepository;
+import com.kanban.domain.milestone.MilestoneFeature;
 import com.kanban.domain.milestone.MilestoneFeatureRepository;
 import com.kanban.domain.milestone.MilestoneRepository;
 import com.kanban.domain.schedule.ScheduleBlock;
 import com.kanban.domain.schedule.ScheduleBlockRepository;
-import com.kanban.domain.statistics.dto.ManagementResponse;
 import com.kanban.domain.statistics.dto.ManagementResponse.*;
 import com.kanban.domain.task.Task;
 import com.kanban.domain.task.TaskRepository;
 import com.kanban.domain.user.User;
 import com.kanban.global.exception.BusinessException;
 import com.kanban.global.exception.ErrorCode;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -37,6 +32,10 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Slf4j
 @Service
@@ -62,14 +61,9 @@ public class ManagementService {
     // ==================== Main Method ====================
 
     public ManagementStatistics getManagementStatistics(
-            String boardId,
-            String userId,
-            String milestoneId,
-            int stagnantTaskDays,
-            int stuckChecklistDays
-    ) {
-        Board board = boardRepository.findById(boardId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.BOARD_NOT_FOUND));
+            String boardId, String userId, String milestoneId, int stagnantTaskDays, int stuckChecklistDays) {
+        Board board =
+                boardRepository.findById(boardId).orElseThrow(() -> new BusinessException(ErrorCode.BOARD_NOT_FOUND));
 
         // 모든 데이터 로드
         List<Milestone> milestones = milestoneRepository.findByBoardIdOrderByStartDateAsc(boardId);
@@ -103,19 +97,19 @@ public class ManagementService {
         Map<String, Long> taskActualMinutes = calculateTaskActualMinutes(allScheduleBlocks);
 
         // 1. 마일스톤 헬스 계산
+        // 피처 기간 끝 — 피처엔 저장된 기간이 없다. 태스크 → 연결 마일스톤 순으로 계산 (FE utils/featurePeriod 와 같은 규칙)
+        Map<String, LocalDate> featureEnds = computeFeatureEnds(boardId, allTasks);
+
         List<MilestoneHealth> milestoneHealthList = calculateMilestoneHealth(
-                milestones, allFeatures, allTasks, boardId, allScheduleBlocks, taskActualMinutes
-        );
+                milestones, allFeatures, allTasks, boardId, allScheduleBlocks, taskActualMinutes, featureEnds);
 
         // 2. 팀원별 생산성 계산
         List<MemberProductivity> teamProductivity = calculateTeamProductivity(
-                members, allTasks, boardId, milestoneId, stuckChecklistDays, allScheduleBlocks, taskActualMinutes
-        );
+                members, allTasks, boardId, milestoneId, stuckChecklistDays, allScheduleBlocks, taskActualMinutes);
 
         // 3. 지연 항목 식별
         DelayedItems delayedItems = identifyDelayedItems(
-                boardId, allFeatures, allTasks, blocks, stagnantTaskDays, stuckChecklistDays
-        );
+                boardId, allFeatures, allTasks, blocks, stagnantTaskDays, stuckChecklistDays, featureEnds);
 
         // 4. 요약 통계 계산
         ManagementSummary summary = calculateSummary(milestoneHealthList, teamProductivity, delayedItems);
@@ -143,8 +137,8 @@ public class ManagementService {
             List<Task> allTasks,
             String boardId,
             List<ScheduleBlock> allScheduleBlocks,
-            Map<String, Long> taskActualMinutes
-    ) {
+            Map<String, Long> taskActualMinutes,
+            Map<String, LocalDate> featureEnds) {
         List<MilestoneHealth> healthList = new ArrayList<>();
 
         for (Milestone milestone : milestones) {
@@ -165,7 +159,8 @@ public class ManagementService {
 
             // Task 통계
             int totalTasks = milestoneTasks.size();
-            int completedTasks = (int) milestoneTasks.stream().filter(Task::getIsCompleted).count();
+            int completedTasks =
+                    (int) milestoneTasks.stream().filter(Task::getIsCompleted).count();
             int remainingTasks = totalTasks - completedTasks;
 
             // 시간 기반 통계 계산
@@ -227,9 +222,12 @@ public class ManagementService {
 
             // 상태 판정 (시간 기반)
             String status = determineMilestoneStatusWithTime(
-                    endDate, estimatedCompletion, progressPercentage, startDate,
-                    remainingEstimatedMinutes, currentMinutesPerDay
-            );
+                    endDate,
+                    estimatedCompletion,
+                    progressPercentage,
+                    startDate,
+                    remainingEstimatedMinutes,
+                    currentMinutesPerDay);
 
             // 마감 초과일 계산
             int daysOverdue = 0;
@@ -238,33 +236,37 @@ public class ManagementService {
             }
 
             // 해당 마일스톤 Task들의 ScheduleBlock 필터링
-            Set<String> milestoneTaskIds = milestoneTasks.stream()
-                    .map(Task::getId)
-                    .collect(Collectors.toSet());
+            Set<String> milestoneTaskIds =
+                    milestoneTasks.stream().map(Task::getId).collect(Collectors.toSet());
             List<ScheduleBlock> milestoneScheduleBlocks = allScheduleBlocks.stream()
-                    .filter(sb -> sb.getChecklistItem() != null &&
-                            sb.getChecklistItem().getTask() != null &&
-                            milestoneTaskIds.contains(sb.getChecklistItem().getTask().getId()))
+                    .filter(sb -> sb.getChecklistItem() != null
+                            && sb.getChecklistItem().getTask() != null
+                            && milestoneTaskIds.contains(
+                                    sb.getChecklistItem().getTask().getId()))
                     .collect(Collectors.toList());
 
             // 번다운 차트 데이터 (시간 포함 - TimeBlock 기반)
             List<BurndownPoint> burndown = generateBurndownDataWithTime(
-                    milestone.getStartDate(), endDate, totalTasks, milestoneTasks,
-                    estimatedTotalMinutes, milestoneScheduleBlocks
-            );
+                    milestone.getStartDate(),
+                    endDate,
+                    totalTasks,
+                    milestoneTasks,
+                    estimatedTotalMinutes,
+                    milestoneScheduleBlocks);
 
             // Feature 요약
             int completedFeatures = (int) milestoneFeatures.stream()
                     .filter(f -> f.getCompletedTasks() >= f.getTotalTasks() && f.getTotalTasks() > 0)
                     .count();
             int atRiskFeatures = (int) milestoneFeatures.stream()
-                    .filter(f -> f.getDueDate() != null && f.getDueDate().isBefore(LocalDate.now()) &&
-                            f.getCompletedTasks() < f.getTotalTasks())
+                    .filter(f ->
+                            isFeaturePastEnd(featureEnds.get(f.getId())) && f.getCompletedTasks() < f.getTotalTasks())
                     .count();
 
             // Batch load: 마일스톤 Task들의 ChecklistItem (N+1 방지)
-            List<ChecklistItem> allMilestoneChecklistItems = milestoneTaskIds.isEmpty() ?
-                    Collections.emptyList() : checklistItemRepository.findByTaskIdIn(new ArrayList<>(milestoneTaskIds));
+            List<ChecklistItem> allMilestoneChecklistItems = milestoneTaskIds.isEmpty()
+                    ? Collections.emptyList()
+                    : checklistItemRepository.findByTaskIdIn(new ArrayList<>(milestoneTaskIds));
             Map<String, List<ChecklistItem>> milestoneChecklistsByTaskId = allMilestoneChecklistItems.stream()
                     .collect(Collectors.groupingBy(ci -> ci.getTask().getId()));
 
@@ -272,7 +274,8 @@ public class ManagementService {
             List<MilestoneTask> milestonTaskList = milestoneTasks.stream()
                     .map(t -> {
                         // ChecklistItem들의 담당자 수집 (중복 제거) - 배치 로드 사용
-                        List<ChecklistItem> checklistItems = milestoneChecklistsByTaskId.getOrDefault(t.getId(), Collections.emptyList());
+                        List<ChecklistItem> checklistItems =
+                                milestoneChecklistsByTaskId.getOrDefault(t.getId(), Collections.emptyList());
                         List<MemberInfo> assignees = checklistItems.stream()
                                 .filter(c -> c.getAssignee() != null)
                                 .map(c -> c.getAssignee())
@@ -294,9 +297,15 @@ public class ManagementService {
                                 .current_block(t.getBlock().getName())
                                 .is_completed(t.getIsCompleted())
                                 .estimated_minutes(t.getEstimatedMinutes())
-                                .actual_minutes(taskActualMinutes.getOrDefault(t.getId(), 0L).intValue())
-                                .start_date(t.getStartDate() != null ? t.getStartDate().format(DATE_FORMATTER) : null)
-                                .due_date(t.getDueDate() != null ? t.getDueDate().format(DATE_FORMATTER) : null)
+                                .actual_minutes(taskActualMinutes
+                                        .getOrDefault(t.getId(), 0L)
+                                        .intValue())
+                                .start_date(
+                                        t.getStartDate() != null
+                                                ? t.getStartDate().format(DATE_FORMATTER)
+                                                : null)
+                                .due_date(
+                                        t.getDueDate() != null ? t.getDueDate().format(DATE_FORMATTER) : null)
                                 .build();
                     })
                     .collect(Collectors.toList());
@@ -310,8 +319,8 @@ public class ManagementService {
                             .end_date(endDate.format(DATE_FORMATTER))
                             .build())
                     .progress_percentage(Math.round(progressPercentage * 10) / 10.0)
-                    .estimated_completion_date(estimatedCompletion != null ?
-                            estimatedCompletion.format(DATE_FORMATTER) : null)
+                    .estimated_completion_date(
+                            estimatedCompletion != null ? estimatedCompletion.format(DATE_FORMATTER) : null)
                     .status(status)
                     .days_remaining((int) daysRemaining)
                     .days_overdue(daysOverdue)
@@ -325,8 +334,10 @@ public class ManagementService {
                             .estimated_total_minutes(estimatedTotalMinutes)
                             .actual_total_minutes(actualTotalMinutes)
                             .remaining_estimated_minutes(remainingEstimatedMinutes)
-                            .average_minutes_per_day(Math.round(currentMinutesPerDay * 100) / 100.0) // 현재 속도 (완료된 예상시간/경과일)
-                            .required_minutes_per_day(Math.round(requiredMinutesPerDay * 100) / 100.0) // 필요 속도 (전체 예상시간/총 일수)
+                            .average_minutes_per_day(
+                                    Math.round(currentMinutesPerDay * 100) / 100.0) // 현재 속도 (완료된 예상시간/경과일)
+                            .required_minutes_per_day(
+                                    Math.round(requiredMinutesPerDay * 100) / 100.0) // 필요 속도 (전체 예상시간/총 일수)
                             .time_efficiency(timeEfficiency)
                             .build())
                     .burndown(burndown)
@@ -379,7 +390,8 @@ public class ManagementService {
         LocalDate endDate = LocalDate.now();
 
         long totalMinutes = allBlocks.stream()
-                .filter(b -> !b.getScheduledDate().isBefore(startDate) && !b.getScheduledDate().isAfter(endDate))
+                .filter(b -> !b.getScheduledDate().isBefore(startDate)
+                        && !b.getScheduledDate().isAfter(endDate))
                 .mapToLong(this::calculateBlockMinutes)
                 .sum();
 
@@ -414,8 +426,7 @@ public class ManagementService {
             double progressPercentage,
             LocalDate startDate,
             int remainingEstimatedMinutes,
-            double averageMinutesPerDay
-    ) {
+            double averageMinutesPerDay) {
         // 이미 100% 완료
         if (progressPercentage >= 100) {
             return "ON_TRACK";
@@ -453,8 +464,7 @@ public class ManagementService {
             int totalTasks,
             List<Task> tasks,
             int estimatedTotalMinutes,
-            List<ScheduleBlock> scheduleBlocks
-    ) {
+            List<ScheduleBlock> scheduleBlocks) {
         List<BurndownPoint> burndown = new ArrayList<>();
         LocalDate today = LocalDate.now();
         long totalDays = ChronoUnit.DAYS.between(startDate, endDate);
@@ -462,16 +472,15 @@ public class ManagementService {
         // 날짜별 실제 작업 시간 계산 (ScheduleBlock 기반)
         Map<LocalDate, Long> dailyActualMinutes = scheduleBlocks.stream()
                 .collect(Collectors.groupingBy(
-                        ScheduleBlock::getScheduledDate,
-                        Collectors.summingLong(this::calculateBlockMinutes)
-                ));
+                        ScheduleBlock::getScheduledDate, Collectors.summingLong(this::calculateBlockMinutes)));
 
         // 현재 남은 예상 시간 (오늘 기준) - 미래 날짜에 사용
         int currentRemainingMinutes = tasks.stream()
                 .filter(t -> !t.getIsCompleted())
                 .mapToInt(t -> t.getEstimatedMinutes() != null ? t.getEstimatedMinutes() : 0)
                 .sum();
-        int currentRemainingTasks = (int) tasks.stream().filter(t -> !t.getIsCompleted()).count();
+        int currentRemainingTasks =
+                (int) tasks.stream().filter(t -> !t.getIsCompleted()).count();
 
         // 시작일부터 마감일까지 전체 기간 데이터 생성
         LocalDate currentDate = startDate;
@@ -481,12 +490,11 @@ public class ManagementService {
             long dayIndex = ChronoUnit.DAYS.between(startDate, currentDate);
 
             // 이상적 남은 Task (선형 감소)
-            double idealRemaining = totalDays > 0 ?
-                    totalTasks * (1 - (double) dayIndex / totalDays) : 0;
+            double idealRemaining = totalDays > 0 ? totalTasks * (1 - (double) dayIndex / totalDays) : 0;
 
             // 이상적 남은 시간 (분, 선형 감소)
-            double idealRemainingMinutes = totalDays > 0 ?
-                    estimatedTotalMinutes * (1 - (double) dayIndex / totalDays) : 0;
+            double idealRemainingMinutes =
+                    totalDays > 0 ? estimatedTotalMinutes * (1 - (double) dayIndex / totalDays) : 0;
 
             int actualRemaining;
             int actualRemainingMinutes;
@@ -497,9 +505,9 @@ public class ManagementService {
 
                 // Task 완료 기준 남은 Task 수
                 List<Task> remainingTasksAtDate = tasks.stream()
-                        .filter(t -> !t.getIsCompleted() ||
-                                (t.getCompletedAt() != null &&
-                                 t.getCompletedAt().toLocalDate().isAfter(finalCurrentDate)))
+                        .filter(t -> !t.getIsCompleted()
+                                || (t.getCompletedAt() != null
+                                        && t.getCompletedAt().toLocalDate().isAfter(finalCurrentDate)))
                         .collect(Collectors.toList());
                 actualRemaining = remainingTasksAtDate.size();
 
@@ -537,20 +545,18 @@ public class ManagementService {
             String milestoneId,
             int stuckChecklistDays,
             List<ScheduleBlock> allScheduleBlocks,
-            Map<String, Long> taskActualMinutes
-    ) {
+            Map<String, Long> taskActualMinutes) {
         List<MemberProductivity> productivityList = new ArrayList<>();
         LocalDateTime stuckThreshold = LocalDateTime.now(ZoneOffset.UTC).minusDays(stuckChecklistDays);
 
         // allTasks에 포함된 Task의 ID 집합 (마일스톤 필터 적용된 상태)
-        Set<String> filteredTaskIds = allTasks.stream()
-                .map(Task::getId)
-                .collect(Collectors.toSet());
+        Set<String> filteredTaskIds = allTasks.stream().map(Task::getId).collect(Collectors.toSet());
 
         // 마일스톤 할당 정보 로드 (milestoneId가 있을 때만)
         Map<String, MilestoneAllocation> memberAllocations = new HashMap<>();
         if (milestoneId != null && !milestoneId.isEmpty()) {
-            List<MilestoneAllocation> allocations = milestoneAllocationRepository.findByMilestoneIdWithMember(milestoneId);
+            List<MilestoneAllocation> allocations =
+                    milestoneAllocationRepository.findByMilestoneIdWithMember(milestoneId);
             for (MilestoneAllocation allocation : allocations) {
                 memberAllocations.put(allocation.getMember().getId(), allocation);
             }
@@ -558,15 +564,17 @@ public class ManagementService {
 
         // 사용자별 ScheduleBlock 그룹화 (마일스톤에 해당하는 Task의 체크리스트만)
         Map<String, List<ScheduleBlock>> memberScheduleBlocks = allScheduleBlocks.stream()
-                .filter(sb -> sb.getChecklistItem() != null &&
-                        sb.getChecklistItem().getTask() != null &&
-                        filteredTaskIds.contains(sb.getChecklistItem().getTask().getId()))
+                .filter(sb -> sb.getChecklistItem() != null
+                        && sb.getChecklistItem().getTask() != null
+                        && filteredTaskIds.contains(
+                                sb.getChecklistItem().getTask().getId()))
                 .collect(Collectors.groupingBy(sb -> sb.getAssignee().getId()));
 
         // Batch load: 모든 필터링된 Task의 ChecklistItem (N+1 방지)
         List<String> allFilteredTaskIdList = new ArrayList<>(filteredTaskIds);
-        List<ChecklistItem> allBatchedChecklistItems = allFilteredTaskIdList.isEmpty() ?
-                Collections.emptyList() : checklistItemRepository.findByTaskIdIn(allFilteredTaskIdList);
+        List<ChecklistItem> allBatchedChecklistItems = allFilteredTaskIdList.isEmpty()
+                ? Collections.emptyList()
+                : checklistItemRepository.findByTaskIdIn(allFilteredTaskIdList);
         Map<String, List<ChecklistItem>> batchedChecklistsByTaskId = allBatchedChecklistItems.stream()
                 .collect(Collectors.groupingBy(ci -> ci.getTask().getId()));
 
@@ -577,7 +585,8 @@ public class ManagementService {
             // ========== ChecklistItem 담당자 기준 Task/체크리스트 수집 ==========
 
             // 해당 멤버가 담당자인 모든 체크리스트 가져오기
-            List<ChecklistItem> memberChecklists = checklistItemRepository.findByBoardIdAndAssigneeId(boardId, user.getId());
+            List<ChecklistItem> memberChecklists =
+                    checklistItemRepository.findByBoardIdAndAssigneeId(boardId, user.getId());
 
             // 마일스톤에 해당하는 체크리스트만 필터링
             List<ChecklistItem> filteredChecklists = memberChecklists.stream()
@@ -585,9 +594,8 @@ public class ManagementService {
                     .collect(Collectors.toList());
 
             // ChecklistItem 담당자 기준 모든 Task 목록 (중복 제거)
-            Set<String> assignedTaskIds = filteredChecklists.stream()
-                    .map(c -> c.getTask().getId())
-                    .collect(Collectors.toSet());
+            Set<String> assignedTaskIds =
+                    filteredChecklists.stream().map(c -> c.getTask().getId()).collect(Collectors.toSet());
 
             List<Task> assignedTasks = allTasks.stream()
                     .filter(t -> assignedTaskIds.contains(t.getId()))
@@ -595,7 +603,8 @@ public class ManagementService {
 
             // ========== 할당/완료/완료율 (ChecklistItem 담당자 기준) ==========
             int assignedTaskCount = assignedTasks.size();
-            int completedTaskCount = (int) assignedTasks.stream().filter(Task::getIsCompleted).count();
+            int completedTaskCount =
+                    (int) assignedTasks.stream().filter(Task::getIsCompleted).count();
             int inProgressTaskCount = assignedTaskCount - completedTaskCount;
             double completionRate = assignedTaskCount > 0 ? (completedTaskCount * 100.0 / assignedTaskCount) : 0;
 
@@ -607,22 +616,25 @@ public class ManagementService {
 
             if (allocation != null) {
                 allocatedHours = allocation.getTotalAllocatedHours();
-                allocatedHoursPerDay = allocation.getWorkingDays() > 0 ?
-                        allocation.getTotalAllocatedHours() / allocation.getWorkingDays() : DEFAULT_HOURS_PER_DAY;
+                allocatedHoursPerDay = allocation.getWorkingDays() > 0
+                        ? allocation.getTotalAllocatedHours() / allocation.getWorkingDays()
+                        : DEFAULT_HOURS_PER_DAY;
             }
 
             // 마일스톤에서 실제 사용한 시간 (분 -> 시간)
-            long actualMinutesInMilestone = memberScheduleBlocks.getOrDefault(user.getId(), Collections.emptyList()).stream()
-                    .mapToLong(this::calculateBlockMinutes)
-                    .sum();
+            long actualMinutesInMilestone =
+                    memberScheduleBlocks.getOrDefault(user.getId(), Collections.emptyList()).stream()
+                            .mapToLong(this::calculateBlockMinutes)
+                            .sum();
             actualHours = actualMinutesInMilestone / 60.0;
 
             // ========== 최근 7일 평균 작업 시간 (업무 과열 판정용) ==========
             LocalDate sevenDaysAgo = LocalDate.now().minusDays(7);
-            double recentMinutesTotal = memberScheduleBlocks.getOrDefault(user.getId(), Collections.emptyList()).stream()
-                    .filter(sb -> !sb.getScheduledDate().isBefore(sevenDaysAgo))
-                    .mapToLong(this::calculateBlockMinutes)
-                    .sum();
+            double recentMinutesTotal =
+                    memberScheduleBlocks.getOrDefault(user.getId(), Collections.emptyList()).stream()
+                            .filter(sb -> !sb.getScheduledDate().isBefore(sevenDaysAgo))
+                            .mapToLong(this::calculateBlockMinutes)
+                            .sum();
             double recentAverageHoursPerDay = recentMinutesTotal / 60.0 / 7.0;
 
             // ========== 상태 판정 (업무 과열 여부) ==========
@@ -630,20 +642,25 @@ public class ManagementService {
 
             // ========== 체크리스트 통계 (마일스톤 기준) ==========
             int totalChecklists = filteredChecklists.size();
-            int completedChecklists = (int) filteredChecklists.stream().filter(ChecklistItem::getIsCompleted).count();
-            double checklistCompletionRate = totalChecklists > 0 ?
-                    (completedChecklists * 100.0 / totalChecklists) : 0;
+            int completedChecklists = (int) filteredChecklists.stream()
+                    .filter(ChecklistItem::getIsCompleted)
+                    .count();
+            double checklistCompletionRate = totalChecklists > 0 ? (completedChecklists * 100.0 / totalChecklists) : 0;
 
             // ========== Task 상세 목록 ==========
             List<InProgressTask> assignedTaskDetails = assignedTasks.stream()
                     .map(t -> {
-                        int daysInProgress = (int) ChronoUnit.DAYS.between(
-                                t.getCreatedAt().toLocalDate(), LocalDate.now());
-                        List<ChecklistItem> taskChecklistItems = batchedChecklistsByTaskId.getOrDefault(t.getId(), Collections.emptyList());
+                        int daysInProgress =
+                                (int) ChronoUnit.DAYS.between(t.getCreatedAt().toLocalDate(), LocalDate.now());
+                        List<ChecklistItem> taskChecklistItems =
+                                batchedChecklistsByTaskId.getOrDefault(t.getId(), Collections.emptyList());
                         int checklistTotal = taskChecklistItems.size();
-                        int checklistCompleted = (int) taskChecklistItems.stream().filter(ChecklistItem::getIsCompleted).count();
+                        int checklistCompleted = (int) taskChecklistItems.stream()
+                                .filter(ChecklistItem::getIsCompleted)
+                                .count();
                         Integer estimatedMinutes = t.getEstimatedMinutes();
-                        Integer actualMinutes = taskActualMinutes.getOrDefault(t.getId(), 0L).intValue();
+                        Integer actualMinutes =
+                                taskActualMinutes.getOrDefault(t.getId(), 0L).intValue();
                         Double taskTimeEfficiency = null;
                         if (estimatedMinutes != null && estimatedMinutes > 0 && actualMinutes > 0) {
                             taskTimeEfficiency = Math.round((actualMinutes * 100.0 / estimatedMinutes) * 10) / 10.0;
@@ -656,8 +673,12 @@ public class ManagementService {
                                 .feature_color(t.getFeature().getColor())
                                 .current_block(t.getBlock().getName())
                                 .days_in_progress(daysInProgress)
-                                .start_date(t.getStartDate() != null ? t.getStartDate().format(DATE_FORMATTER) : null)
-                                .due_date(t.getDueDate() != null ? t.getDueDate().format(DATE_FORMATTER) : null)
+                                .start_date(
+                                        t.getStartDate() != null
+                                                ? t.getStartDate().format(DATE_FORMATTER)
+                                                : null)
+                                .due_date(
+                                        t.getDueDate() != null ? t.getDueDate().format(DATE_FORMATTER) : null)
                                 .checklist_total(checklistTotal)
                                 .checklist_completed(checklistCompleted)
                                 .estimated_minutes(estimatedMinutes)
@@ -678,8 +699,14 @@ public class ManagementService {
                             .feature_title(c.getTask().getFeature().getTitle())
                             .feature_color(c.getTask().getFeature().getColor())
                             .is_completed(c.getIsCompleted())
-                            .created_at(c.getCreatedAt() != null ? c.getCreatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) : null)
-                            .completed_at(c.getCompletedAt() != null ? c.getCompletedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) : null)
+                            .created_at(
+                                    c.getCreatedAt() != null
+                                            ? c.getCreatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                                            : null)
+                            .completed_at(
+                                    c.getCompletedAt() != null
+                                            ? c.getCompletedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                                            : null)
                             .build())
                     .collect(Collectors.toList());
 
@@ -694,14 +721,17 @@ public class ManagementService {
                             .feature_title(c.getTask().getFeature().getTitle())
                             .feature_color(c.getTask().getFeature().getColor())
                             .is_completed(false)
-                            .created_at(c.getCreatedAt() != null ? c.getCreatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) : null)
+                            .created_at(
+                                    c.getCreatedAt() != null
+                                            ? c.getCreatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                                            : null)
                             .completed_at(null)
                             .build())
                     .collect(Collectors.toList());
 
             // 막힌 체크리스트 (기존 로직 유지, 마일스톤 필터 적용)
-            List<ChecklistItem> stuckItems = checklistItemRepository.findStuckChecklistsByAssignee(
-                    boardId, user.getId(), stuckThreshold);
+            List<ChecklistItem> stuckItems =
+                    checklistItemRepository.findStuckChecklistsByAssignee(boardId, user.getId(), stuckThreshold);
             List<StuckChecklistItem> stuckChecklists = stuckItems.stream()
                     .filter(c -> filteredTaskIds.contains(c.getTask().getId()))
                     .map(c -> StuckChecklistItem.builder()
@@ -710,8 +740,8 @@ public class ManagementService {
                             .task_id(c.getTask().getId())
                             .task_title(c.getTask().getTitle())
                             .feature_title(c.getTask().getFeature().getTitle())
-                            .days_stuck((int) ChronoUnit.DAYS.between(
-                                    c.getCreatedAt().toLocalDate(), LocalDate.now()))
+                            .days_stuck((int)
+                                    ChronoUnit.DAYS.between(c.getCreatedAt().toLocalDate(), LocalDate.now()))
                             .created_at(c.getCreatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME))
                             .build())
                     .collect(Collectors.toList());
@@ -723,10 +753,11 @@ public class ManagementService {
                     .sorted(Comparator.comparing(Task::getCompletedAt).reversed())
                     .limit(5)
                     .map(t -> {
-                        int daysToComplete = t.getStartDate() != null ?
-                                (int) ChronoUnit.DAYS.between(t.getStartDate(),
-                                        t.getCompletedAt().toLocalDate()) :
-                                (int) ChronoUnit.DAYS.between(t.getCreatedAt().toLocalDate(),
+                        int daysToComplete = t.getStartDate() != null
+                                ? (int) ChronoUnit.DAYS.between(
+                                        t.getStartDate(), t.getCompletedAt().toLocalDate())
+                                : (int) ChronoUnit.DAYS.between(
+                                        t.getCreatedAt().toLocalDate(),
                                         t.getCompletedAt().toLocalDate());
                         return RecentCompletedTask.builder()
                                 .task_id(t.getId())
@@ -757,8 +788,8 @@ public class ManagementService {
                     .stuck_checklists(stuckChecklists)
                     .recent_completed_tasks(recentCompleted)
                     // 작업 시간 (MilestoneAllocation 기반)
-                    .total_estimated_minutes(allocatedHours != null ? (int)(allocatedHours * 60) : null)
-                    .total_actual_minutes((int)(actualHours * 60))
+                    .total_estimated_minutes(allocatedHours != null ? (int) (allocatedHours * 60) : null)
+                    .total_actual_minutes((int) (actualHours * 60))
                     .time_efficiency(null) // 효율 제거
                     .average_minutes_per_day(Math.round(recentAverageHoursPerDay * 60 * 100) / 100.0)
                     // ChecklistItem 담당자 기준 새 필드
@@ -769,7 +800,8 @@ public class ManagementService {
         }
 
         // 완료율 기준 내림차순 정렬
-        productivityList.sort(Comparator.comparing(MemberProductivity::getCompletion_rate).reversed());
+        productivityList.sort(
+                Comparator.comparing(MemberProductivity::getCompletion_rate).reversed());
 
         return productivityList;
     }
@@ -781,7 +813,8 @@ public class ManagementService {
      * - RELAXED: 최근 7일 일 평균 < 할당 일 평균 × 70%
      * - NOT_ALLOCATED: MilestoneAllocation 데이터 없음
      */
-    private String determineWorkloadStatus(double recentAverageHoursPerDay, double allocatedHoursPerDay, boolean hasAllocation) {
+    private String determineWorkloadStatus(
+            double recentAverageHoursPerDay, double allocatedHoursPerDay, boolean hasAllocation) {
         if (!hasAllocation) {
             // 할당 없으면 기본 8시간 기준으로 판정
             if (recentAverageHoursPerDay > DEFAULT_HOURS_PER_DAY * 1.3) {
@@ -803,38 +836,71 @@ public class ManagementService {
 
     // ==================== Delayed Items ====================
 
+    /**
+     * 피처별 기간 끝날짜 — 저장값 없이 계산한다.
+     * 1) 하위 태스크의 시작·마감 중 가장 늦은 날 → 2) 없으면 연결된 마일스톤 중 가장 늦은 종료일.
+     * 둘 다 없으면 맵에 넣지 않는다(기간 없음 = 지연 판정 대상 아님).
+     */
+    private Map<String, LocalDate> computeFeatureEnds(String boardId, List<Task> tasks) {
+        Map<String, LocalDate> ends = new HashMap<>();
+        for (Task t : tasks) {
+            if (t.getFeature() == null || t.isDeleted()) continue;
+            LocalDate d = latest(t.getStartDate(), t.getDueDate());
+            if (d != null) ends.merge(t.getFeature().getId(), d, (a, b) -> a.isAfter(b) ? a : b);
+        }
+        Map<String, LocalDate> milestoneEnds = new HashMap<>();
+        for (MilestoneFeature mf : milestoneFeatureRepository.findByBoardIdWithFeatures(boardId)) {
+            LocalDate end = mf.getMilestone().getEndDate();
+            if (end != null) milestoneEnds.merge(mf.getFeature().getId(), end, (a, b) -> a.isAfter(b) ? a : b);
+        }
+        milestoneEnds.forEach(ends::putIfAbsent);
+        return ends;
+    }
+
+    private static LocalDate latest(LocalDate a, LocalDate b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return a.isAfter(b) ? a : b;
+    }
+
+    private static boolean isFeaturePastEnd(LocalDate end) {
+        return end != null && end.isBefore(LocalDate.now(ZoneOffset.UTC));
+    }
+
     private DelayedItems identifyDelayedItems(
             String boardId,
             List<Feature> allFeatures,
             List<Task> allTasks,
             List<Block> blocks,
             int stagnantTaskDays,
-            int stuckChecklistDays
-    ) {
+            int stuckChecklistDays,
+            Map<String, LocalDate> featureEnds) {
         LocalDateTime stagnantThreshold = LocalDateTime.now(ZoneOffset.UTC).minusDays(stagnantTaskDays);
         LocalDateTime stuckThreshold = LocalDateTime.now(ZoneOffset.UTC).minusDays(stuckChecklistDays);
 
         // 1. 마감 초과 Feature
         List<OverdueFeature> overdueFeatures = allFeatures.stream()
-                .filter(f -> f.getDueDate() != null &&
-                        f.getDueDate().isBefore(LocalDate.now()) &&
-                        f.getCompletedTasks() < f.getTotalTasks())
+                .filter(f -> isFeaturePastEnd(featureEnds.get(f.getId())) && f.getCompletedTasks() < f.getTotalTasks())
                 .map(f -> {
-                    int daysOverdue = (int) ChronoUnit.DAYS.between(f.getDueDate(), LocalDate.now());
-                    double progress = f.getTotalTasks() > 0 ?
-                            (f.getCompletedTasks() * 100.0 / f.getTotalTasks()) : 0;
+                    LocalDate end = featureEnds.get(f.getId());
+                    int daysOverdue = (int) ChronoUnit.DAYS.between(end, LocalDate.now(ZoneOffset.UTC));
+                    double progress = f.getTotalTasks() > 0 ? (f.getCompletedTasks() * 100.0 / f.getTotalTasks()) : 0;
 
                     return OverdueFeature.builder()
                             .feature_id(f.getId())
                             .feature_title(f.getTitle())
                             .feature_color(f.getColor())
-                            .due_date(f.getDueDate().format(DATE_FORMATTER))
+                            .due_date(end.format(DATE_FORMATTER))
                             .days_overdue(daysOverdue)
-                            .assignee(f.getAssignee() != null ? MemberInfo.builder()
-                                    .id(f.getAssignee().getId())
-                                    .name(f.getAssignee().getName())
-                                    .profile_image(f.getAssignee().getProfileImage())
-                                    .build() : null)
+                            .assignee(
+                                    f.getAssignee() != null
+                                            ? MemberInfo.builder()
+                                                    .id(f.getAssignee().getId())
+                                                    .name(f.getAssignee().getName())
+                                                    .profile_image(
+                                                            f.getAssignee().getProfileImage())
+                                                    .build()
+                                            : null)
                             .progress_percentage(Math.round(progress * 10) / 10.0)
                             .tasks_remaining(f.getTotalTasks() - f.getCompletedTasks())
                             .build();
@@ -846,8 +912,8 @@ public class ManagementService {
         List<Task> stagnantTaskList = taskRepository.findStagnantTasks(boardId, stagnantThreshold);
         List<StagnantTask> stagnantTasks = stagnantTaskList.stream()
                 .map(t -> {
-                    int daysInBlock = (int) ChronoUnit.DAYS.between(
-                            t.getUpdatedAt().toLocalDate(), LocalDate.now());
+                    int daysInBlock =
+                            (int) ChronoUnit.DAYS.between(t.getUpdatedAt().toLocalDate(), LocalDate.now());
                     boolean isOverdue = t.getDueDate() != null && t.getDueDate().isBefore(LocalDate.now());
 
                     return StagnantTask.builder()
@@ -869,12 +935,11 @@ public class ManagementService {
                 .collect(Collectors.toList());
 
         // 3. 막힌 체크리스트
-        List<ChecklistItem> stuckChecklistItems = checklistItemRepository.findStuckChecklists(
-                boardId, stuckThreshold);
+        List<ChecklistItem> stuckChecklistItems = checklistItemRepository.findStuckChecklists(boardId, stuckThreshold);
         List<StuckChecklist> stuckChecklists = stuckChecklistItems.stream()
                 .map(c -> {
-                    int daysStuck = (int) ChronoUnit.DAYS.between(
-                            c.getCreatedAt().toLocalDate(), LocalDate.now());
+                    int daysStuck =
+                            (int) ChronoUnit.DAYS.between(c.getCreatedAt().toLocalDate(), LocalDate.now());
 
                     return StuckChecklist.builder()
                             .checklist_id(c.getId())
@@ -885,11 +950,15 @@ public class ManagementService {
                             .feature_title(c.getTask().getFeature().getTitle())
                             .feature_color(c.getTask().getFeature().getColor())
                             .days_stuck(daysStuck)
-                            .assignee(c.getAssignee() != null ? MemberInfo.builder()
-                                    .id(c.getAssignee().getId())
-                                    .name(c.getAssignee().getName())
-                                    .profile_image(c.getAssignee().getProfileImage())
-                                    .build() : null)
+                            .assignee(
+                                    c.getAssignee() != null
+                                            ? MemberInfo.builder()
+                                                    .id(c.getAssignee().getId())
+                                                    .name(c.getAssignee().getName())
+                                                    .profile_image(
+                                                            c.getAssignee().getProfileImage())
+                                                    .build()
+                                            : null)
                             .due_date(c.getDueDate() != null ? c.getDueDate().format(DATE_FORMATTER) : null)
                             .build();
                 })
@@ -897,9 +966,8 @@ public class ManagementService {
                 .collect(Collectors.toList());
 
         // 4. 병목 요약
-        BottleneckSummary bottleneckSummary = calculateBottleneckSummary(
-                overdueFeatures, stagnantTasks, stuckChecklists
-        );
+        BottleneckSummary bottleneckSummary =
+                calculateBottleneckSummary(overdueFeatures, stagnantTasks, stuckChecklists);
 
         return DelayedItems.builder()
                 .overdue_features(overdueFeatures)
@@ -912,23 +980,21 @@ public class ManagementService {
     private BottleneckSummary calculateBottleneckSummary(
             List<OverdueFeature> overdueFeatures,
             List<StagnantTask> stagnantTasks,
-            List<StuckChecklist> stuckChecklists
-    ) {
+            List<StuckChecklist> stuckChecklists) {
         // 가장 지연이 많은 담당자 찾기
         Map<String, MemberDelayCount> memberDelays = new HashMap<>();
 
         for (StagnantTask task : stagnantTasks) {
             if (task.getAssignee() != null) {
-                memberDelays.computeIfAbsent(task.getAssignee().getId(),
-                        k -> new MemberDelayCount(task.getAssignee()));
+                memberDelays.computeIfAbsent(task.getAssignee().getId(), k -> new MemberDelayCount(task.getAssignee()));
                 memberDelays.get(task.getAssignee().getId()).incrementStagnant();
             }
         }
 
         for (StuckChecklist checklist : stuckChecklists) {
             if (checklist.getAssignee() != null) {
-                memberDelays.computeIfAbsent(checklist.getAssignee().getId(),
-                        k -> new MemberDelayCount(checklist.getAssignee()));
+                memberDelays.computeIfAbsent(
+                        checklist.getAssignee().getId(), k -> new MemberDelayCount(checklist.getAssignee()));
                 memberDelays.get(checklist.getAssignee().getId()).incrementStuck();
             }
         }
@@ -946,8 +1012,8 @@ public class ManagementService {
         // 가장 문제가 많은 블록 찾기
         Map<String, BlockDelayCount> blockDelays = new HashMap<>();
         for (StagnantTask task : stagnantTasks) {
-            blockDelays.computeIfAbsent(task.getBlock_name(),
-                    k -> new BlockDelayCount(task.getCurrent_block(), task.getBlock_name()));
+            blockDelays.computeIfAbsent(
+                    task.getBlock_name(), k -> new BlockDelayCount(task.getCurrent_block(), task.getBlock_name()));
             blockDelays.get(task.getBlock_name()).addDays(task.getDays_in_block());
         }
 
@@ -980,9 +1046,17 @@ public class ManagementService {
             this.member = member;
         }
 
-        void incrementStagnant() { stagnantCount++; }
-        void incrementStuck() { stuckCount++; }
-        int getTotal() { return stagnantCount + stuckCount; }
+        void incrementStagnant() {
+            stagnantCount++;
+        }
+
+        void incrementStuck() {
+            stuckCount++;
+        }
+
+        int getTotal() {
+            return stagnantCount + stuckCount;
+        }
     }
 
     private static class BlockDelayCount {
@@ -1001,8 +1075,13 @@ public class ManagementService {
             totalDays += days;
         }
 
-        int getCount() { return count; }
-        double getAverageDays() { return count > 0 ? (double) totalDays / count : 0; }
+        int getCount() {
+            return count;
+        }
+
+        double getAverageDays() {
+            return count > 0 ? (double) totalDays / count : 0;
+        }
     }
 
     // ==================== Summary ====================
@@ -1010,8 +1089,7 @@ public class ManagementService {
     private ManagementSummary calculateSummary(
             List<MilestoneHealth> milestoneHealth,
             List<MemberProductivity> teamProductivity,
-            DelayedItems delayedItems
-    ) {
+            DelayedItems delayedItems) {
         int totalMilestones = milestoneHealth.size();
         int onTrackMilestones = (int) milestoneHealth.stream()
                 .filter(m -> "ON_TRACK".equals(m.getStatus()))
@@ -1031,9 +1109,9 @@ public class ManagementService {
                 .filter(m -> "NEEDS_ATTENTION".equals(m.getStatus()))
                 .count();
 
-        int totalDelayedItems = delayedItems.getOverdue_features().size() +
-                delayedItems.getStagnant_tasks().size() +
-                delayedItems.getStuck_checklists().size();
+        int totalDelayedItems = delayedItems.getOverdue_features().size()
+                + delayedItems.getStagnant_tasks().size()
+                + delayedItems.getStuck_checklists().size();
 
         // 전체 건강 점수 계산 (0-100)
         double healthScore = 100;

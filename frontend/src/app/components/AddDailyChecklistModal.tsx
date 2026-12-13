@@ -22,6 +22,7 @@ import {
   BoardChecklistItemResponse,
   MilestoneSimpleResponse,
 } from '../utils/api';
+import { emitBoardDataChanged, emitBoardTaskCreated } from '../utils/boardSync';
 import { FEATURE_COLORS, getRandomFeatureColor } from '../constants';
 import { MotionModal } from './ui/MotionModal';
 import { ColorPickerPopover } from './ui/ColorPickerPopover';
@@ -352,6 +353,7 @@ export function AddDailyChecklistModal({
         title: newFeatureTitle.trim(),
         color: newFeatureColor,
       });
+      emitBoardDataChanged(); // 칸반·피쳐 목록(페이지 features)에도 반영
 
       // 상태 초기화 및 데이터 리로드
       setNewFeatureTitle('');
@@ -393,9 +395,10 @@ export function AddDailyChecklistModal({
     setError(null);
 
     try {
-      await taskAPI.createTask(boardId, featureId, {
+      const createdTask = await taskAPI.createTask(boardId, featureId, {
         title: newTaskTitle.trim(),
       });
+      emitBoardTaskCreated(createdTask);
 
       // 상태 초기화
       setNewTaskTitle('');

@@ -2,6 +2,7 @@ import { useRef, useState, useMemo, useCallback, useEffect, memo } from 'react';
 import { Task, Feature, ChecklistItem } from '../types';
 import { Calendar, Clock, ChevronDown, ChevronUp, CheckSquare, Check } from 'lucide-react';
 import { checklistAPI } from '../utils/api';
+import { emitBoardChecklistChanged } from '../utils/boardSync';
 import { useTaskDragState, useDragActions } from '../contexts/DragContext';
 import { getAssigneeHex, getInitials } from '../utils/assigneeColor';
 import { useTranslation } from 'react-i18next';
@@ -239,6 +240,8 @@ export const DraggableCard = memo(function DraggableCard({
 
     try {
       await checklistAPI.toggleItem(boardId, task.id, itemId);
+      // 카드 카운터(X/Y)·checklistDataMap·일정 화면 동기화 — 같은 탭 WS 이벤트는 페이지가 버린다
+      emitBoardChecklistChanged(task.id);
     } catch (error) {
       console.error('Failed to toggle checklist item:', error);
       // 롤백

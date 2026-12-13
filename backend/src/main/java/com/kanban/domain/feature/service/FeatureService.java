@@ -177,8 +177,6 @@ public class FeatureService {
                 .color(request.getColor())
                 .assignee(assignee)
                 .contractor(contractor)
-                .startDate(request.getStartDate())
-                .dueDate(request.getDueDate())
                 .position(newPosition)
                 .createdBy(creator)
                 .build();
@@ -224,12 +222,8 @@ public class FeatureService {
             throw new BusinessException(ErrorCode.CANNOT_MODIFY_INBOX_FEATURE);
         }
 
-        feature.updateInfo(
-                request.getTitle(),
-                request.getDescription(),
-                request.getColor(),
-                request.getStartDate(),
-                request.getDueDate());
+        // start_date/due_date 는 무시 — 피처 기간은 태스크·마일스톤에서 계산한다
+        feature.updateInfo(request.getTitle(), request.getDescription(), request.getColor());
 
         if (request.getAssigneeId() != null) {
             User assignee = userRepository

@@ -28,7 +28,7 @@ import { scheduleAPI } from '../utils/api';
 import { boardCache, BoardFullData } from '../utils/boardCache';
 
 // 마일스톤 선택 시 클라이언트 사이드 필터링 (추가 API 호출 제거)
-function parseChecklistBatch(batchChecklistData: any): {
+export function parseChecklistBatch(batchChecklistData: any): {
   [taskId: string]: ChecklistItem[];
 } {
   const checklistMap: { [taskId: string]: ChecklistItem[] } = {};

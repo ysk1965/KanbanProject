@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, LayoutGrid, Rows3, CornerUpLeft, X } from 'lucide-react';
 import { MotionModal } from './ui/MotionModal';
 import { taskAPI } from '../utils/api';
+import { emitBoardTaskPatched } from '../utils/boardSync';
 import type { SprintItemCard } from '../types';
 import { getAssigneeHex, getInitials } from '../utils/assigneeColor';
 import { getTodayDateString } from '../utils/dateUtils';
@@ -204,6 +205,8 @@ export function SprintMemberGanttModal({
           start_date: startDate,
           due_date: dueDate,
         });
+        // 블록 보드 카드 마감 배지·태스크 모달 날짜
+        emitBoardTaskPatched(card.task_id, { start_date: startDate, due_date: dueDate });
         onSaved?.();
       } catch {
         setOverlay((o) => ({ ...o, [card.id]: baseline }));

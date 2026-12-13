@@ -42,14 +42,17 @@ import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { Label } from './ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
-import { Calendar } from './ui/calendar';
-import { format } from 'date-fns';
-import { ko } from 'date-fns/locale';
-import type { DateRange } from 'react-day-picker';
+import {
+  formatFeaturePeriod,
+  formatPeriodDay,
+  formatPeriodMilestones,
+  getFeaturePeriod,
+} from '../utils/featurePeriod';
 import { useTranslation } from 'react-i18next';
 import { ColorPickerPopover } from './ui/ColorPickerPopover';
 import { TagPickerPopover } from './TagPickerPopover';
 import { featureAPI, taskAPI } from '../utils/api';
+import { emitBoardFeaturePatched } from '../utils/boardSync';
 import { getTodayDateString } from '../utils/dateUtils';
 import { FeatureAIDecomposeModal } from './FeatureAIDecomposeModal';
 import { useAuth } from '../contexts/AuthContext';
@@ -130,7 +133,6 @@ export function FeatureDetailModal({
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [showAIConfirm, setShowAIConfirm] = useState(false);
   const [showAIDecompose, setShowAIDecompose] = useState(false);
-  const [dateCalendarOpen, setDateCalendarOpen] = useState(false);
   const [editingTaskTitle, setEditingTaskTitle] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const addBtnRef = useRef<HTMLButtonElement>(null);
@@ -268,12 +270,8 @@ export function FeatureDetailModal({
   const completedCount = feature.completed_tasks;
   const totalCount = feature.total_tasks;
 
-  // 이 피처가 (primary로) 속한 마일스톤 — 있으면 기간은 마일스톤을 따름(편집 불가).
-  // Feature에는 milestone 링크가 없어 milestones의 로드된 features에서 역참조.
-  // 로드 안 됐으면 undefined → 기존처럼 편집 가능(안전 폴백).
-  const primaryMilestone = milestones.find((m) =>
-    (m.features ?? []).some((f) => f.id === feature.id && f.is_primary),
-  );
+  // 피처 기간 — 저장값 없이 하위 태스크 → 연결 마일스톤 순으로 계산(utils/featurePeriod)
+  const featurePeriod = getFeaturePeriod(feature.id, tasks, milestones);
 
   const handleClose = () => {
     if (hasChanges) {
@@ -360,14 +358,24 @@ export function FeatureDetailModal({
     }
   };
 
+  // 태그는 저장 버튼과 무관하게 즉시 서버에 반영된다 — 기준값(initialFeature)도 같이 올려
+  // '변경 사항' 판정·취소 대상에서 빼고, 페이지 features(칸반 칩·라벨 필터)에도 알린다.
+  const commitTags = (nextTags: Tag[]) => {
+    if (!feature) return;
+    setInitialFeature((prev) => (prev ? { ...prev, tags: nextTags } : prev));
+    emitBoardFeaturePatched(feature.id, { tags: nextTags });
+  };
+
   const handleAddTag = async (tagId: string) => {
     if (!feature) return;
     const currentTags = editedFeature.tags || [];
     const tagToAdd = availableTags.find((t) => t.id === tagId);
     if (tagToAdd && !currentTags.some((t) => t.id === tagId)) {
-      updateEditedFeature({ tags: [...currentTags, tagToAdd] });
+      const nextTags = [...currentTags, tagToAdd];
+      updateEditedFeature({ tags: nextTags });
       try {
         await featureAPI.addTag(boardId, feature.id, tagId);
+        commitTags(nextTags);
       } catch (error) {
         console.error('Failed to add tag:', error);
         updateEditedFeature({ tags: currentTags });
@@ -378,9 +386,11 @@ export function FeatureDetailModal({
   const handleRemoveTag = async (tagId: string) => {
     if (!feature) return;
     const currentTags = editedFeature.tags || [];
-    updateEditedFeature({ tags: currentTags.filter((t) => t.id !== tagId) });
+    const nextTags = currentTags.filter((t) => t.id !== tagId);
+    updateEditedFeature({ tags: nextTags });
     try {
       await featureAPI.removeTag(boardId, feature.id, tagId);
+      commitTags(nextTags);
     } catch (error) {
       console.error('Failed to remove tag:', error);
       updateEditedFeature({ tags: currentTags });
@@ -590,128 +600,67 @@ export function FeatureDetailModal({
           <div className="space-y-3">
             {/* 인라인 메타바: 기간 · 담당자(서브태스크 집계) · 태그 */}
             <div className="flex items-center gap-2 flex-wrap">
-              {/* 기간 칩 */}
+              {/* 기간 칩 — 피처 기간은 저장하지 않고 하위 태스크 → 마일스톤 순으로 계산(읽기 전용) */}
               {(() => {
-                // 마일스톤에 속하면 기간은 마일스톤을 따름 — 읽기 전용 표시
-                if (primaryMilestone) {
-                  const parseYmd = (s: string) => {
-                    const [y, m, d] = s.split('-').map(Number);
-                    return new Date(y, m - 1, d);
-                  };
+                const label = formatFeaturePeriod(featurePeriod);
+                const msLabel = formatPeriodMilestones(featurePeriod);
+                if (!label) {
                   return (
-                    <div
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border bg-bridge-accent/[0.12] border-bridge-accent/35 text-foreground cursor-default"
-                      title={t('feature.periodFollowsMilestone', '마일스톤 기간을 따릅니다')}
-                    >
-                      <CalendarIcon className="h-3.5 w-3.5 text-bridge-accent" />
-                      <span>
-                        {format(parseYmd(primaryMilestone.start_date), 'M.d', {
-                          locale: ko,
-                        })}
-                        {' ~ '}
-                        {format(parseYmd(primaryMilestone.end_date), 'M.d', {
-                          locale: ko,
-                        })}
-                      </span>
+                    <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border bg-foreground/[0.04] border-foreground/10 text-slate-400 cursor-default">
+                      <CalendarIcon className="h-3.5 w-3.5 text-slate-400" />
+                      <span>{t('feature.periodNone', '마일스톤 미배치')}</span>
                     </div>
                   );
                 }
-                const hasDate = !!(editedFeature.start_date || editedFeature.due_date);
-                const dateLabel = hasDate ? (
-                  <span>
-                    {editedFeature.start_date
-                      ? format(new Date(editedFeature.start_date), 'M.d', {
-                          locale: ko,
-                        })
-                      : '?'}
-                    {' ~ '}
-                    {editedFeature.due_date
-                      ? format(new Date(editedFeature.due_date), 'M.d', {
-                          locale: ko,
-                        })
-                      : '?'}
-                  </span>
-                ) : (
-                  <span>{t('featureDetail.selectDateRange')}</span>
-                );
-                const chipClass = `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border transition-colors ${
-                  hasDate
-                    ? 'bg-bridge-accent/[0.12] border-bridge-accent/35 text-foreground hover:bg-bridge-accent/20'
-                    : 'bg-foreground/[0.04] border-foreground/10 text-slate-400 hover:bg-foreground/10'
-                }`;
-                const chipInner = (
-                  <>
-                    <CalendarIcon
-                      className={`h-3.5 w-3.5 ${hasDate ? 'text-bridge-accent' : 'text-slate-400'}`}
-                    />
-                    {dateLabel}
-                  </>
-                );
-                if (!canEdit) {
-                  return <div className={`${chipClass} cursor-default`}>{chipInner}</div>;
-                }
                 return (
-                  <Popover open={dateCalendarOpen} onOpenChange={setDateCalendarOpen}>
+                  <Popover>
                     <PopoverTrigger asChild>
-                      <button type="button" className={chipClass}>
-                        {chipInner}
+                      <button
+                        type="button"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border bg-bridge-accent/[0.12] border-bridge-accent/35 text-foreground hover:bg-bridge-accent/20 transition-colors"
+                      >
+                        <CalendarIcon className="h-3.5 w-3.5 text-bridge-accent" />
+                        <span>{label}</span>
+                        {msLabel && <span className="text-slate-400">· {msLabel}</span>}
                       </button>
                     </PopoverTrigger>
                     <PopoverContent
-                      className="w-auto p-0 bg-bridge-obsidian border-foreground/10"
+                      className="w-72 p-3 bg-bridge-obsidian border-foreground/10 text-xs space-y-2"
                       align="start"
                     >
-                      <Calendar
-                        mode="range"
-                        selected={
-                          editedFeature.start_date || editedFeature.due_date
-                            ? {
-                                from: editedFeature.start_date
-                                  ? new Date(editedFeature.start_date)
-                                  : undefined,
-                                to: editedFeature.due_date
-                                  ? new Date(editedFeature.due_date)
-                                  : undefined,
-                              }
-                            : undefined
-                        }
-                        onSelect={(range: DateRange | undefined) => {
-                          updateEditedFeature({
-                            start_date: range?.from ? format(range.from, 'yyyy-MM-dd') : null,
-                            due_date: range?.to ? format(range.to, 'yyyy-MM-dd') : null,
-                          });
-                        }}
-                        numberOfMonths={2}
-                        locale={ko}
-                        className="bg-bridge-obsidian text-foreground"
-                      />
-                      {hasDate && (
-                        <div className="p-2 border-t border-foreground/10 flex gap-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="flex-1 text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10"
-                            onClick={() =>
-                              updateEditedFeature({
-                                start_date: null,
-                                due_date: null,
-                              })
-                            }
-                          >
-                            {t('featureDetail.removeDate')}
-                          </Button>
-                          {editedFeature.start_date && editedFeature.due_date && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="flex-1 text-xs text-indigo-400 hover:text-indigo-300 hover:bg-indigo-500/10 font-bold"
-                              onClick={() => setDateCalendarOpen(false)}
-                            >
-                              {t('common.confirm', '확인')}
-                            </Button>
-                          )}
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-400">
+                          {t('feature.periodWork', '작업 기간')}
+                        </span>
+                        <span className="text-foreground text-right">
+                          {label}
+                          <span className="block text-slate-500">
+                            {featurePeriod.source === 'tasks'
+                              ? t('feature.periodFromTasks', '태스크 {{count}}개 기준', {
+                                  count: featurePeriod.taskCount,
+                                })
+                              : t('feature.periodFromMilestones', '마일스톤 기간 기준')}
+                          </span>
+                        </span>
+                      </div>
+                      {featurePeriod.milestones.length > 0 && (
+                        <div className="pt-2 border-t border-foreground/[0.08] space-y-1">
+                          {featurePeriod.milestones.map((m) => (
+                            <div key={m.id} className="flex justify-between gap-3">
+                              <span className="text-foreground truncate">{m.title}</span>
+                              <span className="text-slate-400 shrink-0">
+                                {formatPeriodDay(m.start_date)} ~ {formatPeriodDay(m.end_date)}
+                              </span>
+                            </div>
+                          ))}
                         </div>
                       )}
+                      <p className="pt-2 border-t border-foreground/[0.08] text-slate-500">
+                        {t(
+                          'feature.periodHint',
+                          '기간은 태스크 일정과 마일스톤에서 자동으로 계산돼요.',
+                        )}
+                      </p>
                     </PopoverContent>
                   </Popover>
                 );

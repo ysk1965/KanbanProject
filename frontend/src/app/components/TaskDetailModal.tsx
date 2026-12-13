@@ -22,6 +22,7 @@ import {
   trashAPI,
   JiraAutofixJob,
 } from '../utils/api';
+import { emitBoardTaskPatched } from '../utils/boardSync';
 import { toast } from 'sonner';
 import { BoardMember } from './ShareBoardModal';
 import { MotionModal } from './ui/MotionModal';
@@ -101,6 +102,8 @@ import { DateRange } from 'react-day-picker';
 import { format } from 'date-fns';
 import { ko } from 'date-fns/locale';
 import { getTodayDateString, parseUTCDate } from '../utils/dateUtils';
+import { formatPeriodDay } from '../utils/featurePeriod';
+import { isOutsideSprint, sprintDefaultRange } from '../utils/taskSprintDates';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import {
   DndContext,
@@ -1152,11 +1155,14 @@ export function TaskDetailModal({
     const tagToAdd = availableTags.find((t) => t.id === tagId);
     if (tagToAdd && !currentTags.some((t) => t.id === tagId)) {
       // 낙관적 업데이트
-      updateEditedTask({ tags: [...currentTags, tagToAdd] });
+      const nextTags = [...currentTags, tagToAdd];
+      updateEditedTask({ tags: nextTags });
 
       try {
         // API 호출: POST /boards/{boardId}/tasks/{taskId}/tags
         await taskAPI.addTag(boardId, task.id, tagId);
+        // 카드 태그 칩·라벨 필터(페이지 tasks)에도 반영
+        emitBoardTaskPatched(task.id, { tags: nextTags });
       } catch (error) {
         console.error('Failed to add tag:', error);
         // 롤백
@@ -1170,11 +1176,13 @@ export function TaskDetailModal({
 
     const currentTags = editedTask.tags || [];
     // 낙관적 업데이트
-    updateEditedTask({ tags: currentTags.filter((t) => t.id !== tagId) });
+    const nextTags = currentTags.filter((t) => t.id !== tagId);
+    updateEditedTask({ tags: nextTags });
 
     try {
       // API 호출: DELETE /boards/{boardId}/tasks/{taskId}/tags/{tagId}
       await taskAPI.removeTag(boardId, task.id, tagId);
+      emitBoardTaskPatched(task.id, { tags: nextTags });
     } catch (error) {
       console.error('Failed to remove tag:', error);
       // 롤백
@@ -1978,6 +1986,11 @@ export function TaskDetailModal({
                   {/* 기간 칩 */}
                   {(() => {
                     const hasDate = !!(editedTask.start_date || editedTask.due_date);
+                    // 스프린트에 묶기 — 날짜가 비면 스프린트 기간을 기본값으로 보여주고, 벗어나면 경고(utils/taskSprintDates)
+                    const currentSprint =
+                      sprintBoardData?.sprints.find((s) => s.id === currentSprintId) ?? null;
+                    const sprintDefault = sprintDefaultRange(editedTask, currentSprint);
+                    const outsideSprint = isOutsideSprint(editedTask, currentSprint);
                     const dateLabel = hasDate ? (
                       <>
                         {editedTask.start_date
@@ -1992,9 +2005,27 @@ export function TaskDetailModal({
                             })
                           : t('task.endDateTbd')}
                       </>
+                    ) : sprintDefault && currentSprint ? (
+                      t('task.sprintDefaultRange', '{{sprint}} 기간 {{range}}', {
+                        sprint: currentSprint.name,
+                        range: `${formatPeriodDay(sprintDefault.start)} ~ ${formatPeriodDay(sprintDefault.end)}`,
+                      })
                     ) : (
                       t('task.selectDate')
                     );
+                    const outsideChip =
+                      outsideSprint && currentSprint ? (
+                        <span
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border bg-amber-500/15 border-amber-500/35 text-amber-600 dark:text-amber-400 cursor-default"
+                          title={t(
+                            'task.outsideSprintHint',
+                            '날짜가 담긴 스프린트 기간을 벗어났어요',
+                          )}
+                        >
+                          <AlertCircle className="h-3.5 w-3.5" />
+                          {t('task.outsideSprint', '{{sprint}} 밖', { sprint: currentSprint.name })}
+                        </span>
+                      ) : null;
                     const chipClass = `flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border transition-colors ${
                       hasDate
                         ? 'bg-bridge-accent/[0.12] border-bridge-accent/35 text-foreground hover:bg-bridge-accent/20'
@@ -2009,53 +2040,68 @@ export function TaskDetailModal({
                       </>
                     );
                     if (!canEdit) {
-                      return <div className={`${chipClass} cursor-default`}>{chipInner}</div>;
+                      return (
+                        <>
+                          <div className={`${chipClass} cursor-default`}>{chipInner}</div>
+                          {outsideChip}
+                        </>
+                      );
                     }
                     return (
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <button type="button" className={chipClass}>
-                            {chipInner}
-                          </button>
-                        </PopoverTrigger>
-                        <PopoverContent
-                          className="w-auto p-0 bg-bridge-obsidian border-foreground/10"
-                          align="start"
-                        >
-                          <Calendar
-                            mode="range"
-                            selected={{
-                              from: editedTask.start_date
-                                ? new Date(editedTask.start_date)
-                                : undefined,
-                              to: editedTask.due_date ? new Date(editedTask.due_date) : undefined,
-                            }}
-                            defaultMonth={
-                              editedTask.start_date
-                                ? new Date(editedTask.start_date)
-                                : editedTask.due_date
-                                  ? new Date(editedTask.due_date)
-                                  : undefined
-                            }
-                            onSelect={handleDateRangeChange}
-                            numberOfMonths={2}
-                            locale={ko}
-                            className="bg-bridge-obsidian text-foreground"
-                          />
-                          {hasDate && (
-                            <div className="p-2 border-t border-foreground/10">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="w-full text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10"
-                                onClick={handleDateRangeClear}
-                              >
-                                {t('task.deleteDate')}
-                              </Button>
-                            </div>
-                          )}
-                        </PopoverContent>
-                      </Popover>
+                      <>
+                        <Popover>
+                          <PopoverTrigger asChild>
+                            <button type="button" className={chipClass}>
+                              {chipInner}
+                            </button>
+                          </PopoverTrigger>
+                          <PopoverContent
+                            className="w-auto p-0 bg-bridge-obsidian border-foreground/10"
+                            align="start"
+                          >
+                            <Calendar
+                              mode="range"
+                              selected={{
+                                from: editedTask.start_date
+                                  ? new Date(editedTask.start_date)
+                                  : undefined,
+                                to: editedTask.due_date ? new Date(editedTask.due_date) : undefined,
+                              }}
+                              defaultMonth={
+                                editedTask.start_date
+                                  ? new Date(editedTask.start_date)
+                                  : editedTask.due_date
+                                    ? new Date(editedTask.due_date)
+                                    : sprintDefault
+                                      ? (() => {
+                                          const [y, m, d] = sprintDefault.start
+                                            .split('-')
+                                            .map(Number);
+                                          return new Date(y, m - 1, d);
+                                        })()
+                                      : undefined
+                              }
+                              onSelect={handleDateRangeChange}
+                              numberOfMonths={2}
+                              locale={ko}
+                              className="bg-bridge-obsidian text-foreground"
+                            />
+                            {hasDate && (
+                              <div className="p-2 border-t border-foreground/10">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="w-full text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10"
+                                  onClick={handleDateRangeClear}
+                                >
+                                  {t('task.deleteDate')}
+                                </Button>
+                              </div>
+                            )}
+                          </PopoverContent>
+                        </Popover>
+                        {outsideChip}
+                      </>
                     );
                   })()}
 
@@ -2549,6 +2595,7 @@ export function TaskDetailModal({
                 onOpenChecklistItem={setDetailItemId}
                 onChecklistCommentCountChange={adjustChecklistCommentCount}
                 reloadToken={commentReloadToken}
+                onAddChecklistItem={(title) => handleAddChecklistItem({ title })}
               />
             </div>
           )}
@@ -4518,31 +4565,24 @@ function ChecklistItemRow({
                     </button>
                   ) : item.assignee && assigneeColor ? (
                     <button
-                      className={`flex items-center gap-1 ${assigneeColor.bgLight} rounded-full px-1.5 py-0.5 hover:opacity-80 transition-opacity`}
-                      style={
-                        !assigneeColor.bgLight
-                          ? { backgroundColor: assigneeColor.hex + '20' }
-                          : undefined
-                      }
+                      title={item.assignee.name}
+                      aria-label={`담당자: ${item.assignee.name}`}
+                      className="rounded-full hover:opacity-80 transition-opacity focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
                     >
                       <div
-                        className={`w-4 h-4 rounded-full ${assigneeColor.bg} flex items-center justify-center text-xs font-bold text-white whitespace-nowrap overflow-hidden`}
+                        className={`w-7 h-7 rounded-full ${assigneeColor.bgStrong} flex items-center justify-center text-xs font-bold text-white whitespace-nowrap`}
                         style={
-                          !assigneeColor.bg ? { backgroundColor: assigneeColor.hex } : undefined
+                          !assigneeColor.bgStrong
+                            ? { backgroundColor: assigneeColor.hex }
+                            : undefined
                         }
                       >
                         {getInitials(item.assignee.name)}
                       </div>
-                      <span
-                        className={`text-xs font-medium ${assigneeColor.text}`}
-                        style={!assigneeColor.text ? { color: assigneeColor.hex } : undefined}
-                      >
-                        {item.assignee.name}
-                      </span>
                     </button>
                   ) : (
                     <button className="flex items-center gap-1 text-xs text-slate-400 px-1.5 py-0.5 rounded hover:bg-foreground/10 transition-colors">
-                      <div className="w-4 h-4 rounded-full bg-slate-600 flex items-center justify-center text-xs text-slate-400">
+                      <div className="w-7 h-7 rounded-full bg-foreground/10 flex items-center justify-center text-xs text-slate-500">
                         ?
                       </div>
                     </button>
@@ -4661,27 +4701,16 @@ function ChecklistItemRow({
               </div>
             ) : item.assignee && assigneeColor ? (
               <div
-                className={`flex items-center gap-1 ${assigneeColor.bgLight} rounded-full px-1.5 py-0.5`}
-                style={
-                  !assigneeColor.bgLight ? { backgroundColor: assigneeColor.hex + '20' } : undefined
-                }
+                title={item.assignee.name}
+                aria-label={`담당자: ${item.assignee.name}`}
+                className={`w-7 h-7 rounded-full ${assigneeColor.bgStrong} flex items-center justify-center text-xs font-bold text-white whitespace-nowrap`}
+                style={!assigneeColor.bgStrong ? { backgroundColor: assigneeColor.hex } : undefined}
               >
-                <div
-                  className={`w-4 h-4 rounded-full ${assigneeColor.bg} flex items-center justify-center text-xs font-bold text-white whitespace-nowrap overflow-hidden`}
-                  style={!assigneeColor.bg ? { backgroundColor: assigneeColor.hex } : undefined}
-                >
-                  {getInitials(item.assignee.name)}
-                </div>
-                <span
-                  className={`text-xs font-medium ${assigneeColor.text}`}
-                  style={!assigneeColor.text ? { color: assigneeColor.hex } : undefined}
-                >
-                  {item.assignee.name}
-                </span>
+                {getInitials(item.assignee.name)}
               </div>
             ) : (
               <div className="flex items-center gap-1 text-xs text-slate-400 px-1.5 py-0.5">
-                <div className="w-4 h-4 rounded-full bg-slate-600 flex items-center justify-center text-xs text-slate-400">
+                <div className="w-7 h-7 rounded-full bg-foreground/10 flex items-center justify-center text-xs text-slate-500">
                   ?
                 </div>
               </div>

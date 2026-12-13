@@ -3,6 +3,7 @@ import { Loader2, Check } from 'lucide-react';
 import { toast } from 'sonner';
 import { MotionModal } from './ui/MotionModal';
 import { sprintAPI, milestoneAPI } from '../utils/api';
+import { emitBoardDataChanged } from '../utils/boardSync';
 import type { SprintBoard as SprintBoardData, SprintItemCard } from '../types';
 
 /**
@@ -14,7 +15,7 @@ import type { SprintBoard as SprintBoardData, SprintItemCard } from '../types';
  * 레벨은 표시 게이트라 되돌리는 데 비용이 없고, 정리는 미뤄도 화면이 깨지지 않는다.
  * 그래서 이 마법사는 **건너뛸 수 있다**.
  *
- * - **1 → 2**  레벨 1은 백로그를 자동으로 흡수한다(`adoptBacklogForLevelOne`).
+ * - **1 → 2**  레벨 1은 백로그를 자동으로 흡수한다(`SprintService.adoptBacklog`).
  *   주기가 생기는 순간 "전부 이번 주기"가 되어 버리므로, 여기서 골라 되돌린다.
  * - **2 → 3**  주기를 담는 상자에 이름과 기간을 붙인다.
  *   주기를 여러 단계로 쪼개는 건 `Sprint.milestone` 이동 API가 없어 아직 못 한다(후속).
@@ -144,6 +145,7 @@ export function LevelUpWizard({
         start_date: startDate,
         end_date: endDate,
       });
+      emitBoardDataChanged(); // 마일스톤 제목·기간을 페이지 목록에도 반영
       toast.success('단계를 만들었습니다 · 지금까지의 주기가 여기 묶였습니다');
       onDone();
       onClose();

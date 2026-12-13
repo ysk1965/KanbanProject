@@ -34,6 +34,7 @@ import { EmbeddedDailyChecklist } from './EmbeddedDailyChecklist';
 import { AddDailyChecklistModal } from './AddDailyChecklistModal';
 import { useNavigate } from 'react-router-dom';
 import { meetingAPI, MeetingSummary } from '../utils/api';
+import { emitBoardChecklistChanged } from '../utils/boardSync';
 import {
   scheduleAPI,
   dailyChecklistAPI,
@@ -1778,6 +1779,7 @@ export function DailyScheduleView({
                             );
                             try {
                               await checklistAPI.toggleItem(boardId, taskId, checklistItemId);
+                              emitBoardChecklistChanged(taskId);
                             } catch {
                               // 실패 시 원복
                               setDailyChecklists((prev) =>

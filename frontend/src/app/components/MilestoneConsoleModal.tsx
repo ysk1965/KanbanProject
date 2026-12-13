@@ -19,6 +19,11 @@ import { MotionModal } from './ui/MotionModal';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import type { SprintItemCard } from '../types';
 import { sprintAPI, memberAPI, milestoneAPI } from '../utils/api';
+import {
+  emitBoardChecklistChanged,
+  emitBoardDataChanged,
+  emitBoardTaskCreated,
+} from '../utils/boardSync';
 import { checklistService, featureService, taskService } from '../utils/services';
 import { getAssigneeHex, getInitials } from '../utils/assigneeColor';
 import { getDDay } from '../utils/dateUtils';
@@ -522,6 +527,7 @@ export function MilestoneConsoleModal({
 
     try {
       await sprintAPI.moveChecklistTask(boardId, ref.taskId, ref.id, target.taskId);
+      emitBoardChecklistChanged(ref.taskId, target.taskId);
       showToast(`"${moved.title}"  ·  ${target.taskTitle} 로 이동`);
     } catch {
       setItems(prevItems); // 롤백
@@ -539,6 +545,7 @@ export function MilestoneConsoleModal({
     patchLocal(it.id, { completed: !it.completed });
     try {
       await checklistService.toggleItem(boardId, it.task_id, it.id);
+      emitBoardChecklistChanged(it.task_id);
     } catch {
       setItems(prev);
       showToast('완료 상태 변경에 실패했습니다');
@@ -558,6 +565,7 @@ export function MilestoneConsoleModal({
       await checklistService.updateItem(boardId, it.task_id, it.id, {
         assignee_id: m ? m.id : null,
       });
+      emitBoardChecklistChanged(it.task_id);
       showToast(m ? `담당자 → ${m.name}` : '담당자 해제');
     } catch {
       setItems(prev);
@@ -575,6 +583,7 @@ export function MilestoneConsoleModal({
       await checklistService.updateItem(boardId, it.task_id, it.id, {
         due_date: value,
       });
+      emitBoardChecklistChanged(it.task_id);
     } catch {
       setItems(prev);
       showToast('마감일 변경에 실패했습니다');
@@ -592,6 +601,7 @@ export function MilestoneConsoleModal({
         color: featColor,
       });
       await milestoneAPI.addFeatures(boardId, curMilestoneId, [feature.id]);
+      emitBoardDataChanged();
       setLocalFeatures((prev) => [
         ...prev,
         { featureId: feature.id, featureTitle: title, featureColor: featColor },
@@ -624,6 +634,7 @@ export function MilestoneConsoleModal({
         title,
         milestone_id: curMilestoneId,
       });
+      emitBoardTaskCreated(task);
       setLocalTasks((prev) => [
         ...prev,
         { taskId: task.id, taskTitle: title, featureId: taskFeatureId },
@@ -650,6 +661,7 @@ export function MilestoneConsoleModal({
       const item = await checklistService.addItem(boardId, task.taskId, {
         title,
       });
+      emitBoardChecklistChanged(task.taskId);
       setItems((prev) => [
         ...prev,
         {

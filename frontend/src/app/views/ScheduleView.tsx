@@ -4,6 +4,7 @@ import { DailyScheduleView } from '../components/DailyScheduleView';
 import { ScheduleSubTab } from '../components/ScheduleSubTabBar';
 import { BoardMember as ShareBoardMember } from '../components/ShareBoardModal';
 import { checklistAPI } from '../utils/api';
+import { emitBoardChecklistChanged } from '../utils/boardSync';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import type { PanelDragState } from '../components/schedule/ChecklistItemPanel';
 import { buildMilestoneColorMap } from '../utils/milestoneColor';
@@ -183,6 +184,7 @@ export function ScheduleView({
                           contractor_id: null,
                         };
                     await checklistAPI.updateItem(boardId, item.task_id, item.id, payload);
+                    emitBoardChecklistChanged(item.task_id);
                   } catch (err) {
                     console.warn('Failed to drop checklist item on resource', err);
                   }

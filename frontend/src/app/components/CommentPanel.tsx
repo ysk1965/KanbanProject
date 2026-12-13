@@ -19,6 +19,7 @@ import {
   mentionGroupAPI,
   MentionGroupDetail,
 } from '../utils/api';
+import { emitBoardChecklistChanged } from '../utils/boardSync';
 import { BoardMember } from './ShareBoardModal';
 import { getAssigneeClasses, getInitials } from '../utils/assigneeColor';
 import { formatDate } from '../utils/dateUtils';
@@ -225,6 +226,11 @@ interface CommentPanelProps {
   isAdminOrOwner?: boolean;
   wsCommentEvent?: BoardWebSocketEvent | null;
   onClose?: () => void;
+  /**
+   * AI 요약의 "+ 체크리스트" — 지정하면 부모(태스크 모달)의 추가 경로로 보내 모달 목록·카드 카운트가 함께 갱신된다.
+   * 미지정이면 API 를 직접 부르고 페이지에 체크리스트 변경을 알린다.
+   */
+  onAddChecklistItem?: (title: string) => Promise<void>;
   /**
    * 지정하면 그 체크리스트 항목의 댓글만 보여주고, 새 댓글도 그 항목에 달린다.
    * 목록은 태스크 단위로 한 번만 받아 두고 여기서 걸러낸다 — 항목을 오갈 때마다 재요청하지 않는다.
@@ -882,6 +888,7 @@ export function CommentPanel({
   boardMembers,
   currentUser,
   canEdit = true,
+  onAddChecklistItem,
   isAdminOrOwner = false,
   wsCommentEvent,
   onClose,
@@ -1823,9 +1830,14 @@ export function CommentPanel({
                       <button
                         onClick={async () => {
                           try {
-                            await checklistAPI.addItem(boardId, taskId, {
-                              title: item.title,
-                            });
+                            if (onAddChecklistItem) {
+                              await onAddChecklistItem(item.title);
+                            } else {
+                              await checklistAPI.addItem(boardId, taskId, {
+                                title: item.title,
+                              });
+                              emitBoardChecklistChanged(taskId);
+                            }
                           } catch {
                             /* ignore */
                           }

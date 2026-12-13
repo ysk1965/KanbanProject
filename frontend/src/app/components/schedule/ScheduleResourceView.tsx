@@ -49,6 +49,7 @@ import {
   AssigneeItemResponse,
   ChecklistByAssigneeResponse,
 } from '../../utils/api';
+import { emitBoardChecklistChanged } from '../../utils/boardSync';
 import { WorkloadCreateModal } from './WorkloadCreateModal';
 import { MoveToTaskModal } from './MoveToTaskModal';
 import { CalendarEventModal, CalendarEventModalInitial } from './CalendarEventModal';
@@ -1785,6 +1786,7 @@ export function ScheduleResourceView({
                   contractor_id: null as string | null,
                 };
             await checklistAPI.updateItem(boardId, ds.taskId, ds.itemId, payload);
+            emitBoardChecklistChanged(ds.taskId);
             // 축을 넘지 않는 이동이라 dispatchAxisDrop이 안 나간다 — 그래도 같은 항목을
             // 보고 있는 다른 존은 낡는다. 바뀐 건 날짜뿐이지만 배치 레일의 지연 판정과
             // 타임블록 블록의 마감 색이 그 날짜를 쓴다. (듣는 쪽이 없는 일정 탭에서는 무해)
@@ -1966,6 +1968,7 @@ export function ScheduleResourceView({
           start_date: null,
           due_date: null,
         });
+        emitBoardChecklistChanged(item.task.id);
         setData((prev) => {
           if (!prev) return prev;
           const remove = (arr: AssigneeItemResponse[]) => arr.filter((i) => i.id !== item.id);
@@ -3498,15 +3501,18 @@ export function ScheduleResourceView({
                         <div
                           key={absence.id}
                           data-bar="true"
-                          className="absolute rounded-md flex items-center gap-1 px-1.5 text-xs font-medium leading-none
-                          cursor-pointer hover:brightness-110 transition-all overflow-hidden"
+                          className={`absolute rounded-md flex items-center gap-1 px-1.5 text-xs font-medium leading-none
+                          cursor-pointer hover:brightness-110 transition-all overflow-hidden ${
+                            holidayWork
+                              ? 'text-emerald-800 dark:text-emerald-200'
+                              : 'text-slate-700 dark:text-slate-200'
+                          }`}
                           style={{
                             left: pos.left,
                             width: pos.width,
                             bottom,
                             height: PERSONAL_STRIP_HEIGHT,
                             zIndex: HATCH_OVERLAY_Z + 1,
-                            color: holidayWork ? '#a7f3d0' : '#dbe1ec',
                             ...(holidayWork
                               ? {
                                   border: `1px solid ${c}e6`,

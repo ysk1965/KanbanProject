@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChevronRight, Inbox, Loader2, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { issueReportAPI } from '../../utils/api';
+import { emitBoardDataChanged } from '../../utils/boardSync';
 import type { IssueReport } from '../../types';
 import type { BoardMember as ShareBoardMember } from '../ShareBoardModal';
 import { SEVERITY_DOT, SEVERITY_LABEL, errMessage } from './issueReportLabels';
@@ -178,6 +179,7 @@ function AddForm({
         milestoneId: sprintId ? undefined : (milestoneId ?? undefined),
         sprintId: sprintId ?? undefined,
       });
+      emitBoardDataChanged(); // 서버가 이슈 태스크·체크리스트를 만든다
       toast.success(
         `${res.task_title}에 추가했어요${res.sprint_name ? ` · ${res.sprint_name}` : ''}`,
       );

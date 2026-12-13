@@ -41,6 +41,7 @@ import {
   taskService,
 } from '../utils/services';
 import { checklistAPI, contractorAPI, sprintAPI } from '../utils/api';
+import { emitBoardChecklistChanged } from '../utils/boardSync';
 import { SprintChip, toShortDate, daysUntil, type TaskSprintInfo } from './MilestoneDetailView';
 import { ChecklistPresetPopover } from './ChecklistPresetPopover';
 import { ChecklistPresetManageModal } from './ChecklistPresetManageModal';
@@ -617,9 +618,12 @@ export function MilestoneTableView({
   const handleRenameItem = useCallback(
     (taskId: string, item: ChecklistItem, title: string) => {
       patchLocalItem(taskId, item.id, { title });
-      checklistAPI.patchItem(boardId, taskId, item.id, { title }).catch(() => {
-        patchLocalItem(taskId, item.id, { title: item.title });
-      });
+      checklistAPI
+        .patchItem(boardId, taskId, item.id, { title })
+        .then(() => emitBoardChecklistChanged(taskId))
+        .catch(() => {
+          patchLocalItem(taskId, item.id, { title: item.title });
+        });
     },
     [boardId, patchLocalItem],
   );
@@ -643,6 +647,7 @@ export function MilestoneTableView({
           assignee_id: pick?.kind === 'member' ? pick.id : null,
           contractor_id: pick?.kind === 'contractor' ? pick.id : null,
         })
+        .then(() => emitBoardChecklistChanged(taskId))
         .catch(() => {
           patchLocalItem(taskId, item.id, {
             assignee: prevAssignee,
@@ -662,9 +667,12 @@ export function MilestoneTableView({
     ) => {
       const prev = { start_date: item.start_date, due_date: item.due_date };
       patchLocalItem(taskId, item.id, patch as Partial<ChecklistItem>);
-      checklistAPI.patchItem(boardId, taskId, item.id, patch).catch(() => {
-        patchLocalItem(taskId, item.id, prev);
-      });
+      checklistAPI
+        .patchItem(boardId, taskId, item.id, patch)
+        .then(() => emitBoardChecklistChanged(taskId))
+        .catch(() => {
+          patchLocalItem(taskId, item.id, prev);
+        });
     },
     [boardId, patchLocalItem],
   );
@@ -724,9 +732,12 @@ export function MilestoneTableView({
           };
         });
       flip(!item.completed);
-      checklistService.toggleItem(boardId, taskId, item.id).catch(() => {
-        flip(item.completed);
-      });
+      checklistService
+        .toggleItem(boardId, taskId, item.id)
+        .then(() => emitBoardChecklistChanged(taskId))
+        .catch(() => {
+          flip(item.completed);
+        });
     },
     [boardId, canEdit],
   );
@@ -763,6 +774,7 @@ export function MilestoneTableView({
         const item = await checklistService.addItem(boardId, taskId, {
           title: title.trim(),
         });
+        emitBoardChecklistChanged(taskId);
         setChecklists((prev) => {
           const state = prev[taskId] ?? { items: [], loaded: true };
           return {

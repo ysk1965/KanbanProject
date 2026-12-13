@@ -12,6 +12,7 @@ import { Loader2, Undo2 } from 'lucide-react';
 import type { Feature, JobRole, Milestone } from '../../types';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { checklistAPI, type BoardChecklistItemResponse } from '../../utils/api';
+import { emitBoardChecklistChanged } from '../../utils/boardSync';
 import { formatDate } from '../../utils/dateUtils';
 import { parseDate } from '../../utils/workloadBar';
 import type { BoardMember as ShareBoardMember } from '../ShareBoardModal';
@@ -262,6 +263,7 @@ export function MyWorkloadWidget({
           due_date: targetDate,
           ...assignment,
         });
+        emitBoardChecklistChanged(item.task_id);
         setError(null);
         showNotice({
           kind: noticeKind,
@@ -307,6 +309,7 @@ export function MyWorkloadWidget({
           start_date: null,
           due_date: null,
         });
+        emitBoardChecklistChanged(item.task_id);
         setError(null);
         showNotice({
           kind: noticeKind,
@@ -387,6 +390,7 @@ export function MyWorkloadWidget({
         start_date: notice.prevStartDate,
         due_date: notice.prevDueDate,
       });
+      emitBoardChecklistChanged(notice.taskId);
       setError(null);
     } catch (err) {
       console.warn('MyWorkloadWidget: failed to undo placement', err);

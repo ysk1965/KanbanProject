@@ -7,6 +7,7 @@ import { cn } from './utils';
 import { SPRING, FADE_SCALE } from '../../constants/motion';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { escStack } from '../../hooks/useEscClose';
+import { useBlockBrowserZoom } from '../../hooks/useBlockBrowserZoom';
 
 /* ── Focus trap helper ── */
 const FOCUSABLE_SELECTOR =
@@ -105,6 +106,11 @@ export function MotionModal({
       previousActiveElementRef.current = null;
     }
   }, [open]);
+
+  // 모달이 떠 있는 동안 트랙패드 핀치(ctrl+wheel) 브라우저 줌 차단.
+  // 크롬 비주얼 뷰포트 줌 중에 fixed + backdrop-filter 오버레이가 일부만 그려져
+  // 화면 아래쪽이 흐림 없이 드러나는 렌더링 깨짐 방지.
+  useBlockBrowserZoom(open);
 
   // Motion values — static when reduced motion is preferred
   const overlayMotion = reduced

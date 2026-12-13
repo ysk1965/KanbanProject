@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Check, ChevronDown, Loader2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { jiraAPI, taskAPI } from '../utils/api';
+import { emitBoardDataChanged } from '../utils/boardSync';
 import type { JiraBlockRef } from '../utils/api';
 
 interface JiraColumnPickerProps {
@@ -102,6 +103,8 @@ export function JiraColumnPicker({
         target_block_id: col.id,
         position: 0,
       });
+      // 부모 handleMoveTask 를 의도적으로 우회하므로, 페이지 tasks(block_id)는 여기서 알린다
+      emitBoardDataChanged();
     } catch {
       setSelected(prev);
       toast.error('JIRA 컬럼 이동에 실패했습니다. 잠시 후 다시 시도해주세요.');

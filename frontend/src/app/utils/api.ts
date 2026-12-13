@@ -3678,6 +3678,22 @@ export const sprintAPI = {
     );
   },
 
+  /** 분할 미리보기 — 저장 없이 기간별 배치 장수(counts[i] = i번째 기간, backlog = 담기 대기). */
+  previewSplit: async (
+    boardId: string,
+    milestoneId: string,
+    payload: {
+      count: number;
+      boundaries?: string[];
+      task_distribution?: 'keep' | 'unassign' | 'by_date';
+    },
+  ) => {
+    return apiClient.post<{ counts: number[]; backlog: number }>(
+      `/boards/${boardId}/milestones/${milestoneId}/sprint-split/preview`,
+      payload,
+    );
+  },
+
   /**
    * 미완료를 다음 시퀀스 스프린트로 보내기 — 줄 단위 (관리자).
    * payload가 없으면 미완료 전부, 있으면 고른 줄(item_ids)·줄 없는 태스크(task_ids)만.

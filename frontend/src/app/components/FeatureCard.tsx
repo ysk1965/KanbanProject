@@ -3,6 +3,7 @@ import { Calendar, Check, ChevronDown, ChevronRight, Flag } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CompletionParticles } from './CompletionParticles';
+import { formatPeriodDay, getFeaturePeriod } from '../utils/featurePeriod';
 
 interface FeatureCardProps {
   feature: Feature;
@@ -28,6 +29,12 @@ export function FeatureCard({
   const isCompleted = progressPercent === 100 && feature.total_tasks > 0;
   const featureTags = feature.tags || [];
   const featureColor = feature.color || '#8B5CF6';
+  // 피처 기간은 저장값 없이 계산(태스크 → 마일스톤)
+  const periodEnd = getFeaturePeriod(
+    feature.id,
+    tasks,
+    milestone ? [{ ...milestone, features: [{ id: feature.id }] }] : [],
+  ).end;
   const [internalIsExpanded, setInternalIsExpanded] = useState(false);
   const [justCompleted, setJustCompleted] = useState(false);
   const prevProgressRef = useRef(progressPercent);
@@ -152,10 +159,10 @@ export function FeatureCard({
       {/* 추가 정보 */}
       <div className="flex items-center justify-between border-t border-bridge-border pt-4 mt-1 pl-2">
         <div className="flex items-center gap-3">
-          {feature.due_date && (
-            <div className="flex items-center gap-1.5 text-zinc-400">
+          {periodEnd && (
+            <div className="flex items-center gap-1.5 text-slate-400">
               <Calendar size={12} />
-              <span className="text-xs font-medium">{feature.due_date}</span>
+              <span className="text-xs font-medium">~{formatPeriodDay(periodEnd)}</span>
             </div>
           )}
         </div>

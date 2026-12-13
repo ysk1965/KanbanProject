@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X, Loader2, CheckSquare, ChevronDown, Check } from 'lucide-react';
 import { featureAPI, taskAPI, checklistAPI, FeatureResponse, TaskResponse } from '../../utils/api';
+import { emitBoardChecklistChanged } from '../../utils/boardSync';
 import { BoardMember } from '../ShareBoardModal';
 import { MotionModal } from '../ui/MotionModal';
 import { getInitials, getAssigneeHex } from '../../utils/assigneeColor';
@@ -136,6 +137,7 @@ export function AddChecklistItemModal({
         title: title.trim(),
         assignee_id: selectedAssigneeId || undefined,
       });
+      emitBoardChecklistChanged(selectedTaskId);
       setTitle('');
       setAddedCount((c) => c + 1);
       didAddRef.current = true;

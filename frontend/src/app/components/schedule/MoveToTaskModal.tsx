@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { MotionModal } from '../ui/MotionModal';
 import { checklistAPI, taskAPI, type TaskResponse } from '../../utils/api';
+import { emitBoardChecklistChanged } from '../../utils/boardSync';
 import type { Feature, Milestone } from '../../types';
 import { getTodayDateString } from '../../utils/dateUtils';
 
@@ -175,6 +176,7 @@ export function MoveToTaskModal({
         await checklistAPI.moveToTask(boardId, item.taskId, item.id, {
           target_task_id: targetTaskId,
         });
+        emitBoardChecklistChanged(item.taskId, targetTaskId);
         toast.success(t('schedule.moveToTask.success', '이동 완료'));
         onMoved();
         onClose();

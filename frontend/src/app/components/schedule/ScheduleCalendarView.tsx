@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight, Loader2, MessageSquare, Plus, Flag } from 'lucide-react';
 import { IconButton } from '../ui/IconButton';
@@ -142,8 +142,8 @@ function computeBarSegments(items: BarItem[], weeks: Date[][]): BarSegment[][] {
   });
 }
 
-// 셀 높이에 맞춰 표시할 바 개수를 동적으로 결정 (최소 3, 상한 없음 — 셀에 들어가는 만큼)
-const MIN_VISIBLE_BARS = 3;
+// 셀 높이에 맞춰 표시할 바 개수를 동적으로 결정 (최소 1, 상한 없음 — 셀에 들어가는 만큼)
+const MIN_VISIBLE_BARS = 1;
 const BAR_HEIGHT = 25;
 const BAR_GAP = 4;
 const HEADER_HEIGHT = 28;
@@ -282,13 +282,15 @@ export function ScheduleCalendarView({
   // full: "+N more" 라벨 없이 물리적으로 들어가는 최대 바 개수
   // withLabel: 넘쳐서 라벨 자리를 확보해야 할 때 표시 가능한 바 개수
   // → 실제로 넘칠 때만 라벨 높이를 차감하므로 공간을 낭비하지 않고, 넘칠 때만 정확히 "+N" 표시
-  const rowGroupRef = useRef<HTMLDivElement>(null);
+  // callback ref — 첫 렌더가 로딩 스피너(early return)라 useRef 로는 effect 가 el=null 로 한 번 돌고
+  // 다시 실행되지 않아 ResizeObserver 가 안 붙었다. 요소가 붙는 순간 state 로 받아 effect 를 재실행한다.
+  const [rowGroupEl, setRowGroupEl] = useState<HTMLDivElement | null>(null);
   const [barFit, setBarFit] = useState({
     full: MIN_VISIBLE_BARS,
     withLabel: MIN_VISIBLE_BARS,
   });
   useEffect(() => {
-    const el = rowGroupRef.current;
+    const el = rowGroupEl;
     if (!el) return;
     const compute = () => {
       const rowCount = weeks.length || 1;
@@ -306,7 +308,7 @@ export function ScheduleCalendarView({
     const ro = new ResizeObserver(compute);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [weeks.length]);
+  }, [rowGroupEl, weeks.length]);
 
   // ------ 달력 예외(휴무일/근무일) 병합 — 리소스 뷰와 동일 로직 (반복 포함) ------
   const { mergedHolidayMap, forcedWorkdaySet } = useMemo(() => {
@@ -709,7 +711,7 @@ export function ScheduleCalendarView({
 
           {/* Weeks */}
           <div
-            ref={rowGroupRef}
+            ref={setRowGroupEl}
             role="rowgroup"
             className="flex-1 grid"
             style={{

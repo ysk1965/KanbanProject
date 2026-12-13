@@ -1,10 +1,9 @@
 import { Feature } from '../types';
-import { Check, Eye, EyeOff, Plus, ListTodo, Calendar } from 'lucide-react';
+import { Check, Eye, EyeOff, Plus, ListTodo } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useRef, useEffect, useState, memo } from 'react';
 import { CompletionParticles } from './CompletionParticles';
 import { Tooltip, TooltipTrigger, TooltipContent } from './ui/tooltip';
-import { formatDate } from '../utils/dateUtils';
 
 interface FeatureChipSelectorProps {
   features: Feature[];
@@ -166,15 +165,6 @@ const FeatureChip = memo(function FeatureChip({
                 {t('featureChip.tooltipCompleted', { defaultValue: '완료' })}
               </span>
             </div>
-            {(feature.start_date || feature.due_date) && (
-              <div className="flex items-center gap-1.5 text-slate-400">
-                <Calendar size={12} />
-                <span>
-                  {feature.start_date ? formatDate(feature.start_date) : '–'} ~{' '}
-                  {feature.due_date ? formatDate(feature.due_date) : '–'}
-                </span>
-              </div>
-            )}
           </div>
         </TooltipContent>
       </Tooltip>

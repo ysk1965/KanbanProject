@@ -15,11 +15,6 @@ import com.kanban.domain.sprint.SprintRepository;
 import com.kanban.domain.sprint.SprintState;
 import com.kanban.domain.task.Task;
 import com.kanban.domain.task.TaskRepository;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -35,6 +30,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 보고서의 "기능별 진행 현황"과 "스프린트 진행" 블록을 <b>시스템이 직접 집계</b>한다.
@@ -62,13 +61,12 @@ public class BoardProgressCollector {
 
     /** 잔여 커밋 카테고리 순서와 라벨 (key, label) */
     private static final List<String[]> CATEGORY_ORDER = List.of(
-            new String[]{"fix", "버그 수정"},
-            new String[]{"refactor", "리팩터링·개선"},
-            new String[]{"chore", "인프라·설정"},
-            new String[]{"feat", "기능"},
-            new String[]{"docs", "문서·테스트"},
-            new String[]{"other", "기타"}
-    );
+            new String[] {"fix", "버그 수정"},
+            new String[] {"refactor", "리팩터링·개선"},
+            new String[] {"chore", "인프라·설정"},
+            new String[] {"feat", "기능"},
+            new String[] {"docs", "문서·테스트"},
+            new String[] {"other", "기타"});
 
     private final FeatureRepository featureRepository;
     private final TaskRepository taskRepository;
@@ -76,16 +74,24 @@ public class BoardProgressCollector {
     private final ChecklistItemRepository checklistItemRepository;
     private final BoardMemberRepository boardMemberRepository;
 
-    public record Progress(ReportContent.Sprint sprint,
-                           List<ReportContent.Feature> features,
-                           List<ReportContent.CommitCategory> commitCategories,
-                           List<CommitInfo> leftover,
-                           List<CommitInfo> choreCommits) {
-    }
+    public record Progress(
+            ReportContent.Sprint sprint,
+            List<ReportContent.Feature> features,
+            List<ReportContent.CommitCategory> commitCategories,
+            List<CommitInfo> leftover,
+            List<CommitInfo> choreCommits) {}
 
     /** 파싱된 커밋 하나(표시·매칭에 필요한 필드만). ReportComposer가 GITHUB 소스에서 만들어 넘긴다. */
-    public record CommitInfo(String repo, String sha, String subject, String body, String author,
-                             String at, String url, Integer changedFiles, List<String> files) {
+    public record CommitInfo(
+            String repo,
+            String sha,
+            String subject,
+            String body,
+            String author,
+            String at,
+            String url,
+            Integer changedFiles,
+            List<String> files) {
         /** null-safe 파일 목록 접근자. 상세 조회 전이면 빈 목록. */
         public List<String> filesOrEmpty() {
             return files != null ? files : List.of();
@@ -104,25 +110,26 @@ public class BoardProgressCollector {
      * @param authorUserId 이어진 BRIDGE 멤버 userId. 구성원별 활동 집계가 문서를 사람에 붙이는 데 쓴다.
      *                     보드 멤버가 아닌 외부 편집자면 null.
      */
-    public record ConfluenceDocInfo(String title, String url, String changeType,
-                                    String author, String authorUserId, String updatedAt) {
-    }
+    public record ConfluenceDocInfo(
+            String title, String url, String changeType, String author, String authorUserId, String updatedAt) {}
 
-    private record FeatureResult(List<ReportContent.Feature> features,
-                                 List<ReportContent.CommitCategory> categories,
-                                 List<CommitInfo> leftover,
-                                 List<CommitInfo> chore) {
-    }
+    private record FeatureResult(
+            List<ReportContent.Feature> features,
+            List<ReportContent.CommitCategory> categories,
+            List<CommitInfo> leftover,
+            List<CommitInfo> chore) {}
 
     @Transactional(readOnly = true)
-    public Progress compute(String boardId, ReportPeriod period, List<CommitInfo> commits,
-                            List<ConfluenceDocInfo> confluenceDocs) {
+    public Progress compute(
+            String boardId, ReportPeriod period, List<CommitInfo> commits, List<ConfluenceDocInfo> confluenceDocs) {
         List<ReportContent.Feature> features = List.of();
         List<ReportContent.CommitCategory> categories = List.of();
         List<CommitInfo> leftover = List.of();
         List<CommitInfo> chore = List.of();
         try {
-            FeatureResult fr = computeFeatures(boardId, period,
+            FeatureResult fr = computeFeatures(
+                    boardId,
+                    period,
                     commits != null ? commits : List.of(),
                     confluenceDocs != null ? confluenceDocs : List.of());
             features = fr.features();
@@ -144,16 +151,20 @@ public class BoardProgressCollector {
     }
 
     /** 진행 중 feature + 기간 내 완료된 feature. lastActivity 내림차순, 최대 {@value #MAX_FEATURES}개. */
-    private FeatureResult computeFeatures(String boardId, ReportPeriod period, List<CommitInfo> commits,
-                                          List<ConfluenceDocInfo> confluenceDocs) {
-        LocalDateTime startUtc = period.startInclusive().withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
-        LocalDateTime endUtc = period.endExclusive().withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    private FeatureResult computeFeatures(
+            String boardId, ReportPeriod period, List<CommitInfo> commits, List<ConfluenceDocInfo> confluenceDocs) {
+        LocalDateTime startUtc =
+                period.startInclusive().withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+        LocalDateTime endUtc =
+                period.endExclusive().withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
 
         // 커밋 author(github 로그인) → 기능 매칭을 위해 보드 멤버의 github_login을 미리 로드.
         Map<String, String> loginByUserId = new HashMap<>();
         for (BoardMember bm : boardMemberRepository.findByBoardId(boardId)) {
-            if (bm.getUser() != null && bm.getGithubLogin() != null && !bm.getGithubLogin().isBlank()) {
+            if (bm.getUser() != null
+                    && bm.getGithubLogin() != null
+                    && !bm.getGithubLogin().isBlank()) {
                 loginByUserId.put(bm.getUser().getId(), bm.getGithubLogin().toLowerCase(Locale.ROOT));
             }
         }
@@ -215,7 +226,8 @@ public class BoardProgressCollector {
                 String l = loginByUserId.get(f.getAssignee().getId());
                 if (l != null) logins.add(l);
             }
-            if (f.getContractor() != null && f.getContractor().getGithubLogin() != null
+            if (f.getContractor() != null
+                    && f.getContractor().getGithubLogin() != null
                     && !f.getContractor().getGithubLogin().isBlank()) {
                 logins.add(f.getContractor().getGithubLogin().toLowerCase(Locale.ROOT));
             }
@@ -262,8 +274,8 @@ public class BoardProgressCollector {
             ctx.dto.setConfluenceDocs(ctx.confluenceBucket);
             result.add(ctx.dto);
         }
-        result.sort(Comparator.comparing(ReportContent.Feature::getLastActivity,
-                Comparator.nullsLast(Comparator.reverseOrder())));
+        result.sort(Comparator.comparing(
+                ReportContent.Feature::getLastActivity, Comparator.nullsLast(Comparator.reverseOrder())));
         if (result.size() > MAX_FEATURES) {
             result = new ArrayList<>(result.subList(0, MAX_FEATURES));
         }
@@ -322,8 +334,8 @@ public class BoardProgressCollector {
      * 적혀 있어서, 커밋 메시지가 체크리스트 항목 이름과 겹치는 경우가 많다. 셋을 모두 어휘로 삼아 매칭 정확도를 높인다.
      * 체크리스트는 이미 로드해 둔 것을 재사용한다(태스크별 표시 DTO와 같은 데이터).
      */
-    private List<String> buildMatchTokens(Feature f, List<Task> tasks,
-                                          Map<String, List<ChecklistItem>> checklistByTask) {
+    private List<String> buildMatchTokens(
+            Feature f, List<Task> tasks, Map<String, List<ChecklistItem>> checklistByTask) {
         Set<String> tokens = new LinkedHashSet<>(tokenize(f.getTitle()));
         for (Task t : tasks) {
             tokens.addAll(tokenize(t.getTitle()));
@@ -350,7 +362,8 @@ public class BoardProgressCollector {
         }
         for (ChecklistItem item : checklistItemRepository.findByTaskIdInWithAssignee(taskIds)) {
             // getTask().getId()는 FK 값이라 프록시를 초기화하지 않고 얻는다(추가 쿼리 없음).
-            byTask.computeIfAbsent(item.getTask().getId(), k -> new ArrayList<>()).add(item);
+            byTask.computeIfAbsent(item.getTask().getId(), k -> new ArrayList<>())
+                    .add(item);
         }
         return byTask;
     }
@@ -444,7 +457,10 @@ public class BoardProgressCollector {
             List<ReportContent.FeatureCommit> list = byKey.get(cat[0]);
             if (list != null && !list.isEmpty()) {
                 categories.add(ReportContent.CommitCategory.builder()
-                        .key(cat[0]).label(cat[1]).commits(list).build());
+                        .key(cat[0])
+                        .label(cat[1])
+                        .commits(list)
+                        .build());
             }
         }
         return categories;
@@ -459,8 +475,7 @@ public class BoardProgressCollector {
         final List<ReportContent.ConfluenceDoc> confluenceBucket = new ArrayList<>();
     }
 
-    private record Hit(Ctx ctx, boolean estimated) {
-    }
+    private record Hit(Ctx ctx, boolean estimated) {}
 
     /** isCompleted면 DONE, 시작일이 지났으면 IN_PROGRESS, 아니면 TODO. */
     private String taskStatus(Task t, LocalDate today) {
@@ -542,12 +557,14 @@ public class BoardProgressCollector {
             if (remaining <= 0) {
                 continue; // 줄은 다 끝냈지만 Done 컬럼엔 못 간 태스크 — 분류할 잔량이 없다
             }
-            if (t.getDueDate() != null && t.getDueDate().isBefore(today)) {
+            // 빈 마감은 스프린트 종료일로 본다 — 날짜 없는 태스크도 스프린트가 끝나면 지연으로 잡힌다
+            LocalDate due = effectiveDue(t, sprint);
+            if (due != null && due.isBefore(today)) {
                 delayed += remaining;
                 continue;
             }
-            boolean inMiddle = t.getSprintColumn() != null
-                    && t.getSprintColumn().getKind() == SprintColumnKind.MIDDLE;
+            boolean inMiddle =
+                    t.getSprintColumn() != null && t.getSprintColumn().getKind() == SprintColumnKind.MIDDLE;
             boolean started = t.getStartDate() != null && !t.getStartDate().isAfter(today);
             if (inMiddle || started) {
                 inProgress += remaining;
@@ -570,7 +587,8 @@ public class BoardProgressCollector {
                 continue;
             }
             Task t = e.getValue();
-            if (t.getDueDate() != null && t.getDueDate().isBefore(today)) {
+            LocalDate due = effectiveDue(t, sprint);
+            if (due != null && due.isBefore(today)) {
                 delayed += remaining;
             } else if (t.getStartDate() != null && !t.getStartDate().isAfter(today)) {
                 inProgress += remaining;
@@ -637,5 +655,10 @@ public class BoardProgressCollector {
             return 3;
         }
         return 4;
+    }
+
+    /** 태스크 마감 — 비어 있으면 이 스프린트의 종료일 (FE utils/taskSprintDates 와 같은 규칙) */
+    private static LocalDate effectiveDue(Task t, Sprint sprint) {
+        return t.getDueDate() != null ? t.getDueDate() : sprint.getEndDate();
     }
 }

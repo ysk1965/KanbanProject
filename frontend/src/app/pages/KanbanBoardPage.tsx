@@ -236,6 +236,8 @@ import { useBoardWebSocket } from '../hooks/useBoardWebSocket';
 
 // 추출된 Hook 및 컴포넌트
 import { useBoardWebSocketHandlers } from '../hooks/useBoardWebSocketHandlers';
+import { useBoardSyncListener } from '../hooks/useBoardSyncListener';
+import { emitBoardChecklistChanged } from '../utils/boardSync';
 import { useBoardDataLoader } from '../hooks/useBoardDataLoader';
 import { useBoardUiConfig } from '../hooks/useBoardUiConfig';
 import { FeatureDrawer } from '../components/FeatureDrawer';
@@ -461,6 +463,8 @@ export function KanbanBoardPage() {
     const mode = viewModeRef.current;
     if (mode === 'schedule' || mode === 'dashboard') {
       setScheduleRefreshPanel((prev) => prev + 1);
+      // 타임블록(DailyScheduleView)은 scheduleRefreshKey 로만 재조회된다 — 체크리스트 추가·삭제·날짜 변경도 반영되게 함께 올린다.
+      setScheduleRefreshKey((prev) => prev + 1);
     }
   }, []);
 
@@ -2176,10 +2180,42 @@ export function KanbanBoardPage() {
         }
         return { ...prev, [taskId]: items };
       });
+      // 카드 진행도(X/Y)는 tasks 의 카운트를 읽는다 — 맵과 함께 맞춘다
+      const total = items.length;
+      const completed = items.filter((i) => i.completed).length;
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === taskId && (t.checklist_total !== total || t.checklist_completed !== completed)
+            ? { ...t, checklist_total: total, checklist_completed: completed }
+            : t,
+        ),
+      );
       notifyScheduleRefresh();
     },
-    [boardId, currentUser, setChecklistDataMap, setWsChecklistEvent, notifyScheduleRefresh],
+    [
+      boardId,
+      currentUser,
+      setChecklistDataMap,
+      setWsChecklistEvent,
+      notifyScheduleRefresh,
+      setTasks,
+    ],
   );
+
+  // 같은 탭 화면 간 동기화 — 페이지 밖 화면(스프린트·마일스톤·일정·대시보드)의 변경을 페이지 상태에 반영.
+  // 자기 탭 WS 이벤트는 버려지므로 이 채널이 없으면 블록 보드·피처 모달·카드 진행도가 어긋난다(utils/boardSync).
+  useBoardSyncListener({
+    boardId,
+    tasksRef,
+    milestoneIdRef,
+    setTasks,
+    setFeatures,
+    setAllFeatures,
+    setMilestones,
+    handleChecklistSync,
+    reloadFeaturesAndTasks,
+    refreshScheduleViews: notifyScheduleRefresh,
+  });
 
   // 활동로그 항목 클릭 → 대상(피처/태스크) 모달로 이동
   const handleActivityNavigate = useCallback(
@@ -2209,7 +2245,8 @@ export function KanbanBoardPage() {
   const handleUpdateTask = async (taskId: string, updates: Partial<Task>) => {
     if (!boardId) return;
 
-    setTasks(tasks.map((t) => (t.id === taskId ? { ...t, ...updates } : t)));
+    // updater 형태 — 체크리스트 되돌리기(토스트 undo)처럼 늦게 불려도 그사이 바뀐 다른 태스크를 덮지 않게
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, ...updates } : t)));
 
     const isOnlyChecklistUpdate = Object.keys(updates).every(
       (key) =>
@@ -2532,6 +2569,7 @@ export function KanbanBoardPage() {
       });
       checklistAPI
         .patchItem(boardId, taskId, itemId, patch)
+        .then(() => emitBoardChecklistChanged(taskId))
         .catch((e) => console.error('mini kanban patch checklist failed', e));
     },
     [boardId, setChecklistDataMap],
@@ -2557,8 +2595,10 @@ export function KanbanBoardPage() {
           ),
         };
       });
+      // 자기 탭 WS 에코는 버려지므로 재조회로 done_date·카드 카운트를 맞춘다
       checklistAPI
         .toggleItem(boardId, taskId, itemId)
+        .then(() => emitBoardChecklistChanged(taskId))
         .catch((e) => console.error('mini kanban toggle checklist failed', e));
     },
     [boardId, setChecklistDataMap],
@@ -3597,6 +3637,7 @@ export function KanbanBoardPage() {
                   ? milestoneIdRef.current
                   : undefined;
               reloadFeaturesAndTasks(mid).catch(() => {});
+              notifyScheduleRefresh();
             }}
           />
         )}

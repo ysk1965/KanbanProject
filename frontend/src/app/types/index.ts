@@ -870,6 +870,8 @@ export interface SprintFeatureInfo {
 
 export interface SprintBoard {
   sprint_enabled: boolean;
+  /** 미배정 태스크를 보드를 열 때 자동으로 담는가(레벨 1·기간 안 나눈 마일스톤). true면 빼기가 무의미하다. */
+  auto_adopt?: boolean;
   /** 오늘 날짜가 속한 버킷. 마일스톤 기간 밖이면 null. */
   current_sprint: SprintInfo | null;
   sprints: SprintInfo[]; // 전체 버킷 (sequence_no 오름차순)

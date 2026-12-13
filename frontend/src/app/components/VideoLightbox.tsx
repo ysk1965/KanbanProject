@@ -1,6 +1,7 @@
 import { Plyr, type PlyrProps } from 'plyr-react';
 import { X } from 'lucide-react';
 import { useEscClose } from '../hooks/useEscClose';
+import { useBlockBrowserZoom } from '../hooks/useBlockBrowserZoom';
 
 interface VideoLightboxProps {
   url: string;
@@ -39,6 +40,8 @@ const plyrOptions: PlyrProps['options'] = {
 
 export function VideoLightbox({ url, onClose }: VideoLightboxProps) {
   useEscClose(true, onClose);
+  // 라이트박스가 떠 있는 동안 브라우저 핀치 줌 차단 (fixed 오버레이 렌더링 깨짐 방지)
+  useBlockBrowserZoom(true);
 
   const plyrSource: PlyrProps['source'] = {
     type: 'video',

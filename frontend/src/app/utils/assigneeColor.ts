@@ -16,6 +16,8 @@ const COLOR_MAP: Record<
     bg: string;
     bgLight: string;
     text: string;
+    /** 흰 글자 이니셜 아바타용 진한 배경 (-600) */
+    bgStrong: string;
   }
 > = {
   indigo: {
@@ -23,21 +25,42 @@ const COLOR_MAP: Record<
     bg: 'bg-indigo-500',
     bgLight: 'bg-indigo-500/20',
     text: 'text-indigo-300',
+    bgStrong: 'bg-indigo-600',
   },
   purple: {
     hex: '#8B5CF6',
     bg: 'bg-purple-500',
     bgLight: 'bg-purple-500/20',
     text: 'text-purple-300',
+    bgStrong: 'bg-purple-600',
   },
-  teal: { hex: '#14B8A6', bg: 'bg-teal-500', bgLight: 'bg-teal-500/20', text: 'text-teal-300' },
-  rose: { hex: '#F43F5E', bg: 'bg-rose-500', bgLight: 'bg-rose-500/20', text: 'text-rose-300' },
-  amber: { hex: '#F59E0B', bg: 'bg-amber-500', bgLight: 'bg-amber-500/20', text: 'text-amber-300' },
+  teal: {
+    hex: '#14B8A6',
+    bg: 'bg-teal-500',
+    bgLight: 'bg-teal-500/20',
+    text: 'text-teal-300',
+    bgStrong: 'bg-teal-600',
+  },
+  rose: {
+    hex: '#F43F5E',
+    bg: 'bg-rose-500',
+    bgLight: 'bg-rose-500/20',
+    text: 'text-rose-300',
+    bgStrong: 'bg-rose-600',
+  },
+  amber: {
+    hex: '#F59E0B',
+    bg: 'bg-amber-500',
+    bgLight: 'bg-amber-500/20',
+    text: 'text-amber-300',
+    bgStrong: 'bg-amber-600',
+  },
   emerald: {
     hex: '#10B981',
     bg: 'bg-emerald-500',
     bgLight: 'bg-emerald-500/20',
     text: 'text-emerald-300',
+    bgStrong: 'bg-emerald-600',
   },
 };
 
@@ -78,6 +101,7 @@ export function getAssigneeClasses(name: string, customColor?: string | null) {
       bg: '', // inline style 필요
       bgLight: '',
       text: '',
+      bgStrong: '',
     };
   }
   return COLOR_MAP[resolveColorName(name, customColor)];

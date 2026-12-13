@@ -313,6 +313,10 @@ public class TaskService {
                             || !task.getSprint().getMilestone().getId().equals(milestone.getId()))) {
                 task.removeFromSprint();
             }
+            // 다른 마일스톤으로 옮겨 왔으면 옛 마일스톤에서 손으로 정한 기간은 의미가 없다 — 새 마일스톤의 규칙에 맡긴다.
+            if (!java.util.Objects.equals(oldMilestone, milestone)) {
+                task.markSprintManual(false);
+            }
             // 옛 마일스톤에 이 피처의 태스크가 하나도 남지 않으면 비게 된 피처-마일스톤 링크 정리
             if (oldMilestone != null && !oldMilestone.equals(milestone)) {
                 cleanupEmptyMilestoneLink(task.getFeature(), oldMilestone);

@@ -7,21 +7,29 @@ import com.kanban.domain.sprint.Sprint;
 import com.kanban.domain.sprint.SprintColumn;
 import com.kanban.domain.task.Task;
 import com.kanban.domain.user.User;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
-
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
 
 /**
  * 스프린트 보드 응답. Jackson SNAKE_CASE 전략으로 camelCase 필드는 snake_case JSON으로 직렬화된다.
  */
 public class SprintResponse {
+
+    /** 분할 미리보기 — 저장 없이 기간별 장수. counts[i] = i번째 기간, backlog = 담기 대기. */
+    @Getter
+    @AllArgsConstructor
+    @Builder
+    public static class SplitPreview {
+        private List<Integer> counts;
+        private int backlog;
+    }
 
     /** 스프린트 프레임 전체 상태 (조회/변경 공통 반환) */
     @Getter
@@ -29,15 +37,18 @@ public class SprintResponse {
     @Builder
     public static class Board {
         private boolean sprintEnabled;
-        private SprintInfo currentSprint;     // 오늘 날짜 기준 현재 스프린트 (없으면 null)
-        private List<SprintInfo> sprints;     // 세그먼트 타임라인 (전체 버킷, 라이브 게이지 포함)
-        private Gauge gauge;                   // 스코프 게이지 (현재 스프린트 기준)
-        private List<Column> columns;          // 동적 컬럼 (START..MIDDLE..END), 모든 스프린트의 카드 포함(카드에 sprint_id)
-        private List<ItemCard> backlog;        // 담기 후보 (아직 미담긴 마일스톤 항목)
-        private List<FeatureInfo> boardFeatures;  // 보드의 피쳐 전체 (인박스 제외) — 태스크 없는 피쳐도 사이드바에 세울 수 있게 내려준다
-        private List<JiraTask> jiraTasks;      // JIRA 뷰용 — 스코프 없으면 보드 전체, 있으면 그 소속만. 미연동이면 빈 목록.
-        private LocalDateTime jiraLastSeenAt;  // 이 사용자가 JIRA 뷰를 마지막으로 확인한 시각. 이보다 나중 linkedAt = 신규.
-        private JiraScopeInfo jiraScope;       // 이 마일스톤의 활성 JIRA 스코프. null = 보드 전체(기존 동작).
+        // 미배정 태스크를 보드를 열 때 자동으로 담는가(레벨 1 또는 기간을 나누지 않은 마일스톤).
+        // true면 빼기가 무의미하다 — 빼도 다음 조회에서 다시 담긴다.
+        private boolean autoAdopt;
+        private SprintInfo currentSprint; // 오늘 날짜 기준 현재 스프린트 (없으면 null)
+        private List<SprintInfo> sprints; // 세그먼트 타임라인 (전체 버킷, 라이브 게이지 포함)
+        private Gauge gauge; // 스코프 게이지 (현재 스프린트 기준)
+        private List<Column> columns; // 동적 컬럼 (START..MIDDLE..END), 모든 스프린트의 카드 포함(카드에 sprint_id)
+        private List<ItemCard> backlog; // 담기 후보 (아직 미담긴 마일스톤 항목)
+        private List<FeatureInfo> boardFeatures; // 보드의 피쳐 전체 (인박스 제외) — 태스크 없는 피쳐도 사이드바에 세울 수 있게 내려준다
+        private List<JiraTask> jiraTasks; // JIRA 뷰용 — 스코프 없으면 보드 전체, 있으면 그 소속만. 미연동이면 빈 목록.
+        private LocalDateTime jiraLastSeenAt; // 이 사용자가 JIRA 뷰를 마지막으로 확인한 시각. 이보다 나중 linkedAt = 신규.
+        private JiraScopeInfo jiraScope; // 이 마일스톤의 활성 JIRA 스코프. null = 보드 전체(기존 동작).
     }
 
     /** 마일스톤별 JIRA 스코프 — JIRA 뷰 머리말이 "무엇을 세고 있는지" 밝히는 데 쓴다. */
@@ -53,6 +64,7 @@ public class SprintResponse {
         private boolean mirrorReady;
         /** 현재 이 스코프 소속으로 내려간 이슈 수(= jira_tasks 크기). */
         private int taskCount;
+
         private LocalDateTime lastClaimedAt;
 
         public static JiraScopeInfo of(com.kanban.domain.integration.jira.JiraMilestoneScope s, int taskCount) {
@@ -60,7 +72,8 @@ public class SprintResponse {
                     .milestoneId(s.getMilestone().getId())
                     .jql(s.getJql())
                     .projectKey(s.getProjectKey())
-                    .mirrorReady(s.getMirrorColumnsJson() != null && !s.getMirrorColumnsJson().isBlank())
+                    .mirrorReady(s.getMirrorColumnsJson() != null
+                            && !s.getMirrorColumnsJson().isBlank())
                     .taskCount(taskCount)
                     .lastClaimedAt(s.getLastClaimedAt())
                     .build();
@@ -75,8 +88,8 @@ public class SprintResponse {
         private String id;
         private String title;
         private String color;
-        private String status;            // ACTIVE | COMPLETED
-        private LocalDateTime createdAt;  // 생성 순서 정렬용
+        private String status; // ACTIVE | COMPLETED
+        private LocalDateTime createdAt; // 생성 순서 정렬용
 
         public static FeatureInfo of(Feature f) {
             return FeatureInfo.builder()
@@ -100,14 +113,14 @@ public class SprintResponse {
     public static class JiraTask {
         private String taskId;
         private String taskTitle;
-        private String jiraIssueKey;      // 연동 이슈 키 (항상 존재)
-        private String qaState;           // REVIEW/VERIFIED/REJECTED, 없으면 null
-        private String blockId;           // 현재 칸반 블록 = 미러 컬럼 배치 키
-        private String jiraStatusId;      // 마지막 pull 시점의 JIRA 상태 id (매뉴얼 매핑 배치 키)
-        private String featureId;         // 피쳐 칩 필터용
+        private String jiraIssueKey; // 연동 이슈 키 (항상 존재)
+        private String qaState; // REVIEW/VERIFIED/REJECTED, 없으면 null
+        private String blockId; // 현재 칸반 블록 = 미러 컬럼 배치 키
+        private String jiraStatusId; // 마지막 pull 시점의 JIRA 상태 id (매뉴얼 매핑 배치 키)
+        private String featureId; // 피쳐 칩 필터용
         private List<AssigneeInfo> assignees; // 체크리스트 담당자(중복 제거)
-        private int done;                 // 완료 체크리스트 수
-        private int total;                // 전체 체크리스트 수
+        private int done; // 완료 체크리스트 수
+        private int total; // 전체 체크리스트 수
         /**
          * 이 이슈가 <b>BRIDGE 보드에 링크된</b> 시각(jira_issue_links.created_at).
          * JIRA 원본 생성일이 아니라 "우리 보드에 들어온 시각" — 신규 뱃지 판정 기준.
@@ -174,11 +187,11 @@ public class SprintResponse {
         private String id;
         private String name;
         private int sequenceNo;
-        private String state;             // PAST | CURRENT | FUTURE
+        private String state; // PAST | CURRENT | FUTURE
         private LocalDate startDate;
         private LocalDate endDate;
-        private int done;                 // 라이브 완료 체크리스트 줄 수
-        private int total;                // 라이브 전체 체크리스트 줄 수
+        private int done; // 라이브 완료 체크리스트 줄 수
+        private int total; // 라이브 전체 체크리스트 줄 수
         private int progressPercentage;
 
         public static SprintInfo of(Sprint s, int done, int total, com.kanban.domain.sprint.SprintState state) {
@@ -208,28 +221,28 @@ public class SprintResponse {
     @AllArgsConstructor
     @Builder
     public static class ItemCard {
-        private String id;                // = taskId
-        private String title;             // = taskTitle
-        private boolean completed;        // 스프린트 상의 완료 = END(Done) 컬럼 도달
-        private String sprintColumnId;    // null이면 백로그(미담김)
+        private String id; // = taskId
+        private String title; // = taskTitle
+        private boolean completed; // 스프린트 상의 완료 = END(Done) 컬럼 도달
+        private String sprintColumnId; // null이면 백로그(미담김)
         private Integer position;
         private LocalDate dueDate;
-        private LocalDate startDate;      // 진행 현황 4구간 분류용(진행 중 판정)
-        private LocalDate doneDate;       // 완료일(day 단위)
+        private LocalDate startDate; // 진행 현황 4구간 분류용(진행 중 판정)
+        private LocalDate doneDate; // 완료일(day 단위)
         private LocalDateTime completedAt; // END 컬럼 도달 시각(오늘 완료 판정 소스)
-        private Integer carryOverCount;   // 이월 횟수 — 0이면 이번 스프린트에서 처음 잡힌 태스크
-        private String sprintId;          // 귀속 스프린트 버킷 id — 미담김(백로그)이면 null. FE 스프린트 필터 키
-        private Integer sprintSeq;        // 귀속 스프린트 회차 — "S{n}" 표기용
+        private Integer carryOverCount; // 이월 횟수 — 0이면 이번 스프린트에서 처음 잡힌 태스크
+        private String sprintId; // 귀속 스프린트 버킷 id — 미담김(백로그)이면 null. FE 스프린트 필터 키
+        private Integer sprintSeq; // 귀속 스프린트 회차 — "S{n}" 표기용
         private String featureId;
         private String featureTitle;
         private String featureColor;
         private LocalDateTime featureCreatedAt; // Feature 생성 순서 정렬용
         private String taskId;
         private String taskTitle;
-        private String taskKey;           // 사람이 읽는 키 (STORY-42)
-        private AssigneeInfo assignee;    // 대표 담당자 (체크리스트 담당자 중 첫 번째)
+        private String taskKey; // 사람이 읽는 키 (STORY-42)
+        private AssigneeInfo assignee; // 대표 담당자 (체크리스트 담당자 중 첫 번째)
         private ContractorInfo contractor; // 대표 외주 담당(있으면)
-        private List<AssigneeInfo> assignees;   // 체크리스트 담당자 전체(중복 제거) — 구성원 뷰 라우팅 키
+        private List<AssigneeInfo> assignees; // 체크리스트 담당자 전체(중복 제거) — 구성원 뷰 라우팅 키
         private List<ContractorInfo> contractors; // 체크리스트 외주 담당 전체(중복 제거)
         // ── 체크리스트 롤업 (카드 안쪽 표시용) ──
         private int checklistDone;
@@ -239,21 +252,20 @@ public class SprintResponse {
         // partial=true 면 태스크의 홈은 다른 스프린트(또는 백로그)이고, 이 카드는 "이 스프린트로 보낸 줄"만 담는다.
         // id는 "{taskId}@{sprintId}"로 홈 카드와 구분되며, 조작(컬럼 이동·빼기)은 홈 카드에서만 한다.
         private boolean partial;
-        private String homeSprintId;                // 태스크가 담긴 스프린트. 백로그면 null
+        private String homeSprintId; // 태스크가 담긴 스프린트. 백로그면 null
         private List<SliceCount> foreignLineCounts; // 홈 카드 전용 — 다른 스프린트로 보낸 줄 요약("S3에 2줄")
         // ── JIRA 뷰 전용 (컬럼=JIRA 상태 그루핑용) ──
-        private String blockId;           // 현재 칸반 블록 = 매핑된 JIRA 상태(push 시 최신)
-        private String qaState;           // JIRA pull QA 상태 (REVIEW/VERIFIED/REJECTED), 없으면 null
-        private String jiraIssueKey;      // 연동된 JIRA 이슈 키(QASA-123), 미연동이면 null
-        private String jiraStatusId;      // 마지막 pull 시점의 실제 JIRA 상태 id (미러링 컬럼 배치용)
+        private String blockId; // 현재 칸반 블록 = 매핑된 JIRA 상태(push 시 최신)
+        private String qaState; // JIRA pull QA 상태 (REVIEW/VERIFIED/REJECTED), 없으면 null
+        private String jiraIssueKey; // 연동된 JIRA 이슈 키(QASA-123), 미연동이면 null
+        private String jiraStatusId; // 마지막 pull 시점의 실제 JIRA 상태 id (미러링 컬럼 배치용)
 
         public static ItemCard of(Task task, List<ChecklistItem> checklists) {
             return of(task, checklists, null, null);
         }
 
         /** JIRA 뷰용 — JIRA 이슈 키 + 실제 JIRA 상태 id를 함께 주입. */
-        public static ItemCard of(Task task, List<ChecklistItem> checklists,
-                                  String jiraIssueKey, String jiraStatusId) {
+        public static ItemCard of(Task task, List<ChecklistItem> checklists, String jiraIssueKey, String jiraStatusId) {
             return home(task, checklists, jiraIssueKey, jiraStatusId, List.of(), Map.of());
         }
 
@@ -261,10 +273,13 @@ public class SprintResponse {
          * 홈 카드 — 태스크가 담긴 스프린트(또는 백로그)에 서는 카드.
          * {@code checklists}는 이 스프린트 몫의 줄만 넘긴다(다른 스프린트로 보낸 줄은 foreignLineCounts로 요약).
          */
-        public static ItemCard home(Task task, List<ChecklistItem> checklists,
-                                    String jiraIssueKey, String jiraStatusId,
-                                    List<SliceCount> foreignLineCounts,
-                                    Map<String, Integer> seqBySprintId) {
+        public static ItemCard home(
+                Task task,
+                List<ChecklistItem> checklists,
+                String jiraIssueKey,
+                String jiraStatusId,
+                List<SliceCount> foreignLineCounts,
+                Map<String, Integer> seqBySprintId) {
             SprintColumn col = task.getSprintColumn();
             LocalDateTime sprintDoneAt = task.getSprintDoneAt();
             Sprint sprint = task.getSprint();
@@ -289,10 +304,14 @@ public class SprintResponse {
          * 부분 카드 — 태스크의 홈이 아닌 스프린트에 "그 스프린트로 보낸 줄"만 들고 서는 카드.
          * 컬럼은 저장하지 않고 파생한다: 몫이 전부 완료면 END, 아니면 START.
          */
-        public static ItemCard slice(Task task, List<ChecklistItem> sliceLines, Sprint slice,
-                                     SprintColumn derivedColumn, Map<String, Integer> seqBySprintId) {
-            boolean allDone = !sliceLines.isEmpty()
-                    && sliceLines.stream().allMatch(c -> Boolean.TRUE.equals(c.getIsCompleted()));
+        public static ItemCard slice(
+                Task task,
+                List<ChecklistItem> sliceLines,
+                Sprint slice,
+                SprintColumn derivedColumn,
+                Map<String, Integer> seqBySprintId) {
+            boolean allDone =
+                    !sliceLines.isEmpty() && sliceLines.stream().allMatch(c -> Boolean.TRUE.equals(c.getIsCompleted()));
             LocalDateTime doneAt = null;
             if (allDone) {
                 doneAt = sliceLines.stream()
@@ -318,8 +337,8 @@ public class SprintResponse {
         }
 
         /** 홈/부분 카드 공통 필드 — 태스크 정체성 + 줄 롤업(담당·진척·목록). */
-        private static ItemCardBuilder base(Task task, List<ChecklistItem> checklists,
-                                            Map<String, Integer> seqBySprintId) {
+        private static ItemCardBuilder base(
+                Task task, List<ChecklistItem> checklists, Map<String, Integer> seqBySprintId) {
             Feature feature = task.getFeature();
             List<ChecklistLine> lines = new ArrayList<>();
             Map<String, AssigneeInfo> assignees = new LinkedHashMap<>();
@@ -388,8 +407,8 @@ public class SprintResponse {
         private AssigneeInfo assignee;
         private ContractorInfo contractor;
         // ── 줄의 스프린트 귀속 ──
-        private String sprintId;          // 실제 귀속(지정 ?? 태스크). 백로그면 null
-        private Integer sprintSeq;        // "S{n}" 표기용
+        private String sprintId; // 실제 귀속(지정 ?? 태스크). 백로그면 null
+        private Integer sprintSeq; // "S{n}" 표기용
         private boolean sprintOverridden; // true면 태스크와 다른 스프린트로 직접 보낸 줄
 
         public static ChecklistLine of(ChecklistItem c) {

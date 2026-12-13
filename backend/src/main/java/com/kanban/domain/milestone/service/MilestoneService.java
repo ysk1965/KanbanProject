@@ -21,6 +21,8 @@ import com.kanban.domain.milestone.dto.MilestoneRequest;
 import com.kanban.domain.milestone.dto.MilestoneResponse;
 import com.kanban.domain.schedule.ScheduleBlock;
 import com.kanban.domain.schedule.ScheduleBlockRepository;
+import com.kanban.domain.sprint.Sprint;
+import com.kanban.domain.sprint.SprintRepository;
 import com.kanban.domain.task.Task;
 import com.kanban.domain.task.TaskRepository;
 import com.kanban.domain.user.User;
@@ -62,6 +64,7 @@ public class MilestoneService {
     private final ChecklistItemRepository checklistItemRepository;
     private final UserRepository userRepository;
     private final ScheduleBlockRepository scheduleBlockRepository;
+    private final SprintRepository sprintRepository;
 
     private final BoardPermissionService boardPermissionService;
     private final WebSocketEventService webSocketEventService;
@@ -180,12 +183,46 @@ public class MilestoneService {
             throw new BusinessException(ErrorCode.MILESTONE_NOT_FOUND);
         }
 
+        LocalDate oldStart = milestone.getStartDate();
+        LocalDate oldEnd = milestone.getEndDate();
         milestone.updateInfo(
                 request.getTitle(), request.getDescription(), request.getStartDate(), request.getEndDate());
+        followSprintEdges(milestone, oldStart, oldEnd);
 
         log.info("Milestone updated: {} by user: {}", milestoneId, userId);
 
         return buildDetail(milestone);
+    }
+
+    /**
+     * 마일스톤 기간이 바뀌면 그 가장자리에 붙어 있던 스프린트 경계도 따라 옮긴다.
+     *
+     * <p>나누지 않은 마일스톤은 "Sprint 1 기간 = 마일스톤 기간"으로 판정되므로(SprintService.isUnsplit),
+     * 마일스톤만 늘리고 스프린트를 그대로 두면 나누지 않은 상태가 깨진다. 나눈 경우에도 첫 스프린트 시작·
+     * 마지막 스프린트 끝이 마일스톤 끝과 어긋나면 앞뒤로 어디에도 속하지 않는 날이 생긴다.
+     * 가장자리가 원래 마일스톤 경계와 같았을 때만 옮긴다 — 따로 잡은 기간(레벨 2 첫 주기)은 건드리지 않는다.
+     */
+    private void followSprintEdges(Milestone milestone, LocalDate oldStart, LocalDate oldEnd) {
+        List<Sprint> sprints = sprintRepository.findByMilestoneIdOrderBySequenceNoAsc(milestone.getId());
+        if (sprints.isEmpty()) {
+            return;
+        }
+        Sprint first = sprints.get(0);
+        Sprint last = sprints.get(sprints.size() - 1);
+        LocalDate newStart = milestone.getStartDate();
+        LocalDate newEnd = milestone.getEndDate();
+        if (oldStart != null && oldStart.equals(first.getStartDate()) && !oldStart.equals(newStart)) {
+            LocalDate firstEnd = first.getEndDate();
+            if (newStart != null && (firstEnd == null || !newStart.isAfter(firstEnd))) {
+                first.updatePeriod(newStart, firstEnd);
+            }
+        }
+        if (oldEnd != null && oldEnd.equals(last.getEndDate()) && !oldEnd.equals(newEnd)) {
+            LocalDate lastStart = last.getStartDate();
+            if (newEnd != null && (lastStart == null || !newEnd.isBefore(lastStart))) {
+                last.updatePeriod(lastStart, newEnd);
+            }
+        }
     }
 
     @Transactional

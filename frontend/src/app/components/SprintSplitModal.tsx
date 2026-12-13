@@ -29,6 +29,12 @@ interface SprintSplitModalProps {
   /** 현재 스프린트 2..N의 시작일(yyyy-MM-dd) — 열 때 기존 경계를 그대로 복원한다 */
   currentBoundaries?: (string | null)[];
   submitting?: boolean;
+  /** 배분 미리보기 — 저장 없이 기간별 장수를 돌려준다. 없으면 미리보기를 생략한다. */
+  onPreview?: (payload: {
+    count: number;
+    boundaries: string[];
+    task_distribution: TaskDistribution;
+  }) => Promise<{ counts: number[]; backlog: number }>;
   onSubmit: (payload: {
     count: number;
     boundaries: string[];
@@ -82,6 +88,7 @@ export function SprintSplitModal({
   currentCount,
   currentBoundaries,
   submitting = false,
+  onPreview,
   onSubmit,
 }: SprintSplitModalProps) {
   const start = useMemo(() => parseDay(milestoneStart), [milestoneStart]);
@@ -92,7 +99,9 @@ export function SprintSplitModal({
 
   const [count, setCount] = useState(1);
   const [bounds, setBounds] = useState<number[]>([]);
-  const [distribution, setDistribution] = useState<TaskDistribution>('unassign');
+  const [distribution, setDistribution] = useState<TaskDistribution>('by_date');
+  const [preview, setPreview] = useState<{ counts: number[]; backlog: number } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const sliderRef = useRef<HTMLDivElement>(null);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
 
@@ -111,7 +120,9 @@ export function SprintSplitModal({
       initial,
     );
     setBounds(restored ?? equalBounds(totalDays, initial));
-    setDistribution(currentCount > 1 ? 'keep' : 'unassign');
+    // 처음 나눌 땐 마일스톤 전체가 한 칸에 담겨 있으므로 날짜대로 흩는 게 기본,
+    // 이미 나뉜 상태의 경계 조정이면 사람이 옮겨 둔 배치를 지키는 게 기본.
+    setDistribution(currentCount > 1 ? 'keep' : 'by_date');
   }, [open, currentCount, maxCount, totalDays, start, boundaryKey]);
 
   const applyCount = (n: number) => {
@@ -181,6 +192,36 @@ export function SprintSplitModal({
   }, [start, totalDays]);
 
   const canSplit = !!start && !!end && totalDays >= MIN_DAYS;
+
+  // 미리보기 — 경계·개수·배분이 바뀌면 잠깐 기다렸다 서버 규칙으로 다시 센다(드래그 중 폭주 방지).
+  const previewKey = `${count}|${bounds.join(',')}|${distribution}`;
+  useEffect(() => {
+    if (!open || !onPreview || !start || !canSplit || draggingIdx !== null) return;
+    let cancelled = false;
+    setPreviewLoading(true);
+    const timer = window.setTimeout(() => {
+      onPreview({
+        count,
+        boundaries: bounds.map((b) => toDayString(addDays(start, b))),
+        task_distribution: distribution,
+      })
+        .then((r) => {
+          if (!cancelled) setPreview(r);
+        })
+        .catch(() => {
+          if (!cancelled) setPreview(null);
+        })
+        .finally(() => {
+          if (!cancelled) setPreviewLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // previewKey가 count·bounds·distribution을 대신한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, previewKey, draggingIdx, canSplit, start]);
 
   const submit = () => {
     if (!start || submitting) return;
@@ -385,19 +426,22 @@ export function SprintSplitModal({
                 {(
                   [
                     {
-                      key: 'unassign',
-                      label: '모두 미배정으로 두기',
-                      hint: '업무 리스트에서 직접 담습니다',
-                    },
-                    {
                       key: 'by_date',
-                      label: '기간순 자동 배분',
-                      hint: '태스크 시작일이 속한 스프린트로 자동 배치',
+                      label: currentCount > 1 ? '기간순 자동 배분' : '기간순 자동 배분 (추천)',
+                      hint: '완료는 완료일, 작업 중·날짜 없음은 오늘, 나머지는 시작일(없으면 마감일) 기간으로',
                     },
                     {
                       key: 'keep',
-                      label: '기존 배정 유지',
-                      hint: '지금 담긴 스프린트를 그대로 둡니다',
+                      label: currentCount > 1 ? '기존 배정 유지' : '지금 칸에 그대로',
+                      hint:
+                        currentCount > 1
+                          ? '지금 담긴 스프린트를 그대로 둡니다'
+                          : '모두 첫 기간에 남기고 나중에 손으로 옮깁니다',
+                    },
+                    {
+                      key: 'unassign',
+                      label: '처음부터 다시 담기',
+                      hint: '완료된 것은 남기고 나머지는 업무 리스트로 돌립니다',
                     },
                   ] as const
                 ).map((opt) => (
@@ -416,6 +460,35 @@ export function SprintSplitModal({
                   </label>
                 ))}
               </div>
+              {/* 결과 미리보기 — 확정 전에 기간별 장수를 서버 규칙 그대로 보여 준다 */}
+              {onPreview && (
+                <div
+                  className="mt-3 flex flex-wrap items-center gap-1.5 min-h-[24px]"
+                  aria-live="polite"
+                >
+                  <span className="text-xs text-slate-500 mr-1">결과</span>
+                  {preview && preview.counts.length === count ? (
+                    <>
+                      {preview.counts.map((n, i) => (
+                        <span
+                          key={i}
+                          className="text-xs font-bold px-2 py-0.5 rounded-full bg-bridge-accent/15 text-bridge-accent tabular-nums"
+                        >
+                          {count === 1 ? '한 칸' : `S${i + 1}`} · {n}장
+                        </span>
+                      ))}
+                      {preview.backlog > 0 && (
+                        <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-foreground/[0.06] text-slate-400 tabular-nums">
+                          업무 리스트 대기 · {preview.backlog}장
+                        </span>
+                      )}
+                    </>
+                  ) : null}
+                  {previewLoading && (
+                    <Loader2 className="w-4 h-4 animate-spin text-bridge-accent" />
+                  )}
+                </div>
+              )}
             </div>
           </>
         )}

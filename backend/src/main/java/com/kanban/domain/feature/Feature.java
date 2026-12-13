@@ -5,21 +5,22 @@ import com.kanban.domain.common.BaseTimeEntity;
 import com.kanban.domain.contractor.entity.BoardContractor;
 import com.kanban.domain.user.User;
 import jakarta.persistence.*;
-import lombok.*;
-import org.hibernate.annotations.SQLRestriction;
-
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import lombok.*;
+import org.hibernate.annotations.SQLRestriction;
 
 @Entity
 @SQLRestriction("deleted_at IS NULL")
-@Table(name = "features", indexes = {
-    @Index(name = "idx_feature_board_id", columnList = "board_id"),
-    @Index(name = "idx_feature_status", columnList = "status"),
-    @Index(name = "idx_feature_board_position", columnList = "board_id, position")
-})
+@Table(
+        name = "features",
+        indexes = {
+            @Index(name = "idx_feature_board_id", columnList = "board_id"),
+            @Index(name = "idx_feature_status", columnList = "status"),
+            @Index(name = "idx_feature_board_position", columnList = "board_id, position")
+        })
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
@@ -126,12 +127,11 @@ public class Feature extends BaseTimeEntity {
         }
     }
 
-    public void updateInfo(String title, String description, String color, LocalDate startDate, LocalDate dueDate) {
+    /** 피처 기간(startDate/dueDate)은 더 이상 입력받지 않는다 — 태스크·마일스톤에서 계산(FE utils/featurePeriod). */
+    public void updateInfo(String title, String description, String color) {
         if (title != null) this.title = title;
         if (description != null) this.description = description;
         if (color != null) this.color = color;
-        this.startDate = startDate;
-        this.dueDate = dueDate;
     }
 
     public void updateAssignee(User assignee) {

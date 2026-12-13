@@ -107,10 +107,32 @@ public class SprintService {
         ensureColumns(milestone);
         ensureSprint(milestone);
         ensureSprintDates(milestone);
-        if (resolveUiLevel(milestone) <= 1) {
-            adoptBacklogForLevelOne(milestone);
+        if (isAutoAdopt(milestone)) {
+            adoptBacklog(milestone);
         }
+        placeByDate(milestone);
         return buildBoard(milestone, userId);
+    }
+
+    /** 미배정 태스크를 자동으로 담는 마일스톤인가 — 레벨 1이거나 기간을 나누지 않았을 때. */
+    private boolean isAutoAdopt(Milestone milestone) {
+        return resolveUiLevel(milestone) <= 1 || isUnsplit(milestone);
+    }
+
+    /**
+     * 기간을 나누지 않은 마일스톤인가 — 스프린트가 1개이고 그 기간이 마일스톤 기간과 같다.
+     *
+     * <p>시간 칸이 마일스톤 전체 하나뿐이면 "마일스톤의 일 = 이 스프린트의 일"이라 담기 단계가 의미가 없다.
+     * 스프린트가 1개여도 기간을 따로 잡았다면(레벨 2 승급 마법사의 "첫 주기") 백로그는 의도된 것이라 건드리지 않는다.
+     */
+    private boolean isUnsplit(Milestone milestone) {
+        List<Sprint> sprints = sprintRepository.findByMilestoneIdOrderBySequenceNoAsc(milestone.getId());
+        if (sprints.size() != 1) {
+            return false;
+        }
+        Sprint only = sprints.get(0);
+        return java.util.Objects.equals(only.getStartDate(), milestone.getStartDate())
+                && java.util.Objects.equals(only.getEndDate(), milestone.getEndDate());
     }
 
     private int resolveUiLevel(Milestone milestone) {
@@ -119,13 +141,15 @@ public class SprintService {
     }
 
     /**
-     * 레벨 1 자동 담기 — 백로그에 남은 태스크를 활성 스프린트의 START 컬럼으로 끌어올린다.
+     * 자동 담기 — 백로그에 남은 태스크를 활성 스프린트의 START 컬럼으로 끌어올린다.
      *
      * <p>레벨 1에는 "담기"가 없어 백로그 레일이 화면에 없다. 그대로 두면 사용자가 만든 태스크가
      * 어디에도 안 보이므로, 보드를 열 때마다 멱등하게 흡수한다.
-     * 레벨 2로 올라가면 승급 마법사가 "이번 주기에 할 것"만 남기고 나머지를 백로그로 되돌린다.
+     * 기간을 나누지 않은 마일스톤({@link #isUnsplit})도 같다 — 칸이 하나뿐이라 마일스톤 전체가 담긴 상태가 맞다.
+     * 레벨 2로 올라가면 승급 마법사가 "이번 주기에 할 것"만 남기고 나머지를 백로그로 되돌린다
+     * (그때 주기 기간이 마일스톤과 달라져 isUnsplit에서 빠진다).
      */
-    private void adoptBacklogForLevelOne(Milestone milestone) {
+    private void adoptBacklog(Milestone milestone) {
         List<Task> backlog = taskRepository.findBacklogByMilestoneId(milestone.getId());
         if (backlog.isEmpty()) {
             return;
@@ -136,8 +160,9 @@ public class SprintService {
             return;
         }
         SprintColumn start = requireColumn(milestone, SprintColumnKind.START);
-        backlog.forEach(task -> task.assignToSprint(current, start));
-        log.info("Level-1 backlog adopted: milestone={} count={}", milestone.getId(), backlog.size());
+        SprintColumn end = requireColumn(milestone, SprintColumnKind.END);
+        backlog.forEach(task -> task.adoptIntoSprint(current, start, end));
+        log.info("Backlog adopted: milestone={} count={}", milestone.getId(), backlog.size());
     }
 
     // ==================== Toggle (관리자) ====================
@@ -178,6 +203,7 @@ public class SprintService {
         Milestone milestone = sprint.getMilestone();
         ensureColumns(milestone);
         task.assignToSprint(sprint, requireColumn(milestone, SprintColumnKind.START));
+        task.markSprintManual(true);
         normalizeOverrides(checklistItemRepository.findByTaskIdOrderByPositionAsc(taskId));
         broadcastSprintChanged(boardId, userId);
         return buildBoard(milestone, userId);
@@ -257,6 +283,7 @@ public class SprintService {
         Sprint sprint = loadSprint(boardId, sprintId);
         Task task = taskRepository.findById(taskId).orElseThrow(() -> new BusinessException(ErrorCode.TASK_NOT_FOUND));
         task.removeFromSprint();
+        task.markSprintManual(true);
         broadcastSprintChanged(boardId, userId);
         return buildBoard(sprint.getMilestone(), userId);
     }
@@ -410,22 +437,7 @@ public class SprintService {
 
         LocalDate msStart = milestone.getStartDate();
         LocalDate msEnd = milestone.getEndDate();
-        if (count < 1 || count > MAX_SPRINT_COUNT || msStart == null || msEnd == null || msEnd.isBefore(msStart)) {
-            throw new BusinessException(ErrorCode.SPRINT_SPLIT_INVALID);
-        }
-
-        List<LocalDate> cuts =
-                (boundaries == null || boundaries.isEmpty()) ? equalBoundaries(msStart, msEnd, count) : boundaries;
-        if (cuts.size() != count - 1) {
-            throw new BusinessException(ErrorCode.SPRINT_SPLIT_INVALID);
-        }
-        LocalDate prev = msStart;
-        for (LocalDate cut : cuts) {
-            if (cut == null || !cut.isAfter(prev) || cut.isAfter(msEnd)) {
-                throw new BusinessException(ErrorCode.SPRINT_SPLIT_INVALID);
-            }
-            prev = cut;
-        }
+        List<LocalDate> cuts = validatedCuts(milestone, count, boundaries);
 
         // 기존 행 재사용(태스크 FK 보존) + 부족분 생성
         List<Sprint> existing = sprintRepository.findByMilestoneIdOrderBySequenceNoAsc(milestoneId);
@@ -459,6 +471,7 @@ public class SprintService {
         }
 
         applyTaskDistribution(milestone, buckets, taskDistribution);
+        placeByDate(milestone);
         // 태스크가 옮겨진 뒤 지정값이 태스크와 같아진 줄은 지정을 지운다.
         normalizeOverrides(checklistItemRepository.findByTaskMilestoneId(milestoneId));
 
@@ -818,6 +831,144 @@ public class SprintService {
         return sprints.get(sprints.size() - 1);
     }
 
+    /** 분할 경계 검증 — 스프린트 2..N의 시작일. 생략하면 균등 분배. */
+    private List<LocalDate> validatedCuts(Milestone milestone, int count, List<LocalDate> boundaries) {
+        LocalDate msStart = milestone.getStartDate();
+        LocalDate msEnd = milestone.getEndDate();
+        if (count < 1 || count > MAX_SPRINT_COUNT || msStart == null || msEnd == null || msEnd.isBefore(msStart)) {
+            throw new BusinessException(ErrorCode.SPRINT_SPLIT_INVALID);
+        }
+        List<LocalDate> cuts =
+                (boundaries == null || boundaries.isEmpty()) ? equalBoundaries(msStart, msEnd, count) : boundaries;
+        if (cuts.size() != count - 1) {
+            throw new BusinessException(ErrorCode.SPRINT_SPLIT_INVALID);
+        }
+        LocalDate prev = msStart;
+        for (LocalDate cut : cuts) {
+            if (cut == null || !cut.isAfter(prev) || cut.isAfter(msEnd)) {
+                throw new BusinessException(ErrorCode.SPRINT_SPLIT_INVALID);
+            }
+            prev = cut;
+        }
+        return cuts;
+    }
+
+    private static List<SprintPlacement.Range> rangesOf(LocalDate msStart, LocalDate msEnd, List<LocalDate> cuts) {
+        int count = cuts.size() + 1;
+        List<SprintPlacement.Range> ranges = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            LocalDate segStart = i == 0 ? msStart : cuts.get(i - 1);
+            LocalDate segEnd = i == count - 1 ? msEnd : cuts.get(i).minusDays(1);
+            ranges.add(new SprintPlacement.Range(segStart, segEnd));
+        }
+        return ranges;
+    }
+
+    /**
+     * 분할 미리보기 — 저장하지 않고 "이렇게 나누면 기간별로 몇 장"을 돌려준다.
+     * splitSprints → placeByDate 와 같은 규칙({@link SprintPlacement})으로 계산해 결과와 어긋나지 않는다.
+     */
+    @Transactional(readOnly = true)
+    public SprintResponse.SplitPreview previewSplit(
+            String boardId,
+            String milestoneId,
+            int count,
+            List<LocalDate> boundaries,
+            String taskDistribution,
+            String userId) {
+        boardPermissionService.checkAdminOrAbove(boardId, userId);
+        Milestone milestone = loadMilestone(boardId, milestoneId);
+        List<LocalDate> cuts = validatedCuts(milestone, count, boundaries);
+        List<SprintPlacement.Range> ranges = rangesOf(milestone.getStartDate(), milestone.getEndDate(), cuts);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+
+        int[] counts = new int[count];
+        int backlog = 0;
+        for (Task t : taskRepository.findInSprintByMilestoneId(milestoneId)) {
+            SprintPlacement.Facts f = SprintPlacement.Facts.of(t);
+            int idx;
+            if ("by_date".equals(taskDistribution) || ("unassign".equals(taskDistribution) && f.done())) {
+                idx = SprintPlacement.place(f, ranges, today, true);
+            } else if ("unassign".equals(taskDistribution)) {
+                idx = -1;
+            } else {
+                // keep — 같은 순번 버킷에 남고, 사라지는 버킷 것은 마지막 버킷으로 흡수된다.
+                int seq = t.getSprint().getSequenceNo() == null
+                        ? 1
+                        : t.getSprint().getSequenceNo();
+                idx = Math.min(Math.max(seq, 1), count) - 1;
+            }
+            if (idx < 0) backlog++;
+            else counts[idx]++;
+        }
+        for (Task t : taskRepository.findBacklogByMilestoneId(milestoneId)) {
+            int idx = -1;
+            if (count == 1) {
+                idx = 0; // 나누지 않음 = 자동 담기
+            } else if (!t.isSprintManual()) {
+                idx = SprintPlacement.place(SprintPlacement.Facts.of(t), ranges, today, false);
+            }
+            if (idx < 0) backlog++;
+            else counts[idx]++;
+        }
+        List<Integer> list = new ArrayList<>();
+        for (int c : counts) list.add(c);
+        return SprintResponse.SplitPreview.builder()
+                .counts(list)
+                .backlog(backlog)
+                .build();
+    }
+
+    /**
+     * 나눈 마일스톤(스프린트 2개 이상)의 날짜 기반 자동 배치 — 보드 조회·분할 직후 멱등하게 돈다.
+     * <ul>
+     *   <li>백로그의 태스크 중 사람이 직접 빼지 않은 것: 날짜(또는 완료일)가 있으면 그 기간에 담는다.
+     *       날짜가 없으면 백로그에서 담기를 기다린다.</li>
+     *   <li>규칙이 놓은 태스크(sprintManual=false)가 아직 시작 칸에 있으면 날짜가 바뀐 대로 기간을 따라간다.
+     *       리뷰·완료로 간 것과 사람이 옮긴 것은 그대로 둔다.</li>
+     * </ul>
+     */
+    private void placeByDate(Milestone milestone) {
+        List<Sprint> sprints = sprintRepository.findByMilestoneIdOrderBySequenceNoAsc(milestone.getId());
+        if (sprints.size() < 2) {
+            return;
+        }
+        List<SprintPlacement.Range> ranges =
+                sprints.stream().map(SprintPlacement.Range::of).toList();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        SprintColumn start = null;
+        SprintColumn end = null;
+        int moved = 0;
+
+        for (Task t : taskRepository.findBacklogByMilestoneId(milestone.getId())) {
+            if (t.isSprintManual()) continue;
+            int idx = SprintPlacement.place(SprintPlacement.Facts.of(t), ranges, today, false);
+            if (idx < 0) continue;
+            if (start == null) {
+                start = requireColumn(milestone, SprintColumnKind.START);
+                end = requireColumn(milestone, SprintColumnKind.END);
+            }
+            t.adoptIntoSprint(sprints.get(idx), start, end);
+            moved++;
+        }
+        for (Task t : taskRepository.findInSprintByMilestoneId(milestone.getId())) {
+            if (t.isSprintManual()) continue;
+            SprintColumn col = t.getSprintColumn();
+            if (col != null && !col.isStart()) continue;
+            SprintPlacement.Facts f = SprintPlacement.Facts.of(t);
+            if (f.done() || !f.hasDate()) continue;
+            Sprint target = sprints.get(SprintPlacement.place(f, ranges, today, false));
+            if (!target.getId().equals(t.getSprint().getId())) {
+                t.assignToSprint(target, col);
+                moved++;
+            }
+        }
+        if (moved > 0) {
+            normalizeOverrides(checklistItemRepository.findByTaskMilestoneId(milestone.getId()));
+            log.info("Date placement: milestone={} moved={}", milestone.getId(), moved);
+        }
+    }
+
     /** 균등 분배 경계 — 스프린트 2..N의 시작일. 일수 기준 비례 배분. (패키지 가시성: 테스트) */
     static List<LocalDate> equalBoundaries(LocalDate start, LocalDate end, int count) {
         long totalDays = ChronoUnit.DAYS.between(start, end) + 1;
@@ -828,40 +979,37 @@ public class SprintService {
         return cuts;
     }
 
-    /** 분할 후 태스크 배분 옵션 적용 (keep=아무것도 안 함) */
+    /**
+     * 분할 후 태스크 배분 옵션 적용.
+     * <ul>
+     *   <li>keep — 아무것도 안 함(같은 순번 버킷에 남음).</li>
+     *   <li>by_date — {@link SprintPlacement} 규칙으로 전부 재배치(규칙이 놓은 자리 = 자동 배치 대상).</li>
+     *   <li>unassign — 처음부터 다시 담기. 완료된 것은 기록이라 완료일 기간에 남기고, 나머지는 백로그로(손으로 뺀 것으로 표시).</li>
+     * </ul>
+     */
     private void applyTaskDistribution(Milestone milestone, List<Sprint> buckets, String taskDistribution) {
-        if ("unassign".equals(taskDistribution)) {
-            taskRepository.findInSprintByMilestoneId(milestone.getId()).forEach(Task::removeFromSprint);
+        boolean byDate = "by_date".equals(taskDistribution);
+        boolean unassign = "unassign".equals(taskDistribution);
+        if (!byDate && !unassign) {
             return;
         }
-        if (!"by_date".equals(taskDistribution)) {
-            return;
-        }
+        List<SprintPlacement.Range> ranges =
+                buckets.stream().map(SprintPlacement.Range::of).toList();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
         SprintColumn start = requireColumn(milestone, SprintColumnKind.START);
         for (Task t : taskRepository.findInSprintByMilestoneId(milestone.getId())) {
-            Sprint bucket = bucketFor(buckets, t.getStartDate());
-            if (bucket != null
-                    && (t.getSprint() == null
-                            || !bucket.getId().equals(t.getSprint().getId()))) {
+            SprintPlacement.Facts f = SprintPlacement.Facts.of(t);
+            if (unassign && !f.done()) {
+                t.removeFromSprint();
+                t.markSprintManual(true);
+                continue;
+            }
+            Sprint bucket = buckets.get(SprintPlacement.place(f, ranges, today, true));
+            if (t.getSprint() == null || !bucket.getId().equals(t.getSprint().getId())) {
                 t.assignToSprint(bucket, t.getSprintColumn() != null ? t.getSprintColumn() : start);
             }
+            t.markSprintManual(false);
         }
-    }
-
-    /** 날짜가 속한 버킷. 날짜 없음/기간 앞 = 첫 버킷, 기간 뒤 = 마지막 버킷. */
-    private Sprint bucketFor(List<Sprint> buckets, LocalDate date) {
-        if (buckets.isEmpty()) {
-            return null;
-        }
-        if (date == null) {
-            return buckets.get(0);
-        }
-        for (Sprint s : buckets) {
-            if (s.getEndDate() != null && !date.isAfter(s.getEndDate())) {
-                return s;
-            }
-        }
-        return buckets.get(buckets.size() - 1);
     }
 
     private SprintColumn requireColumn(Milestone milestone, SprintColumnKind kind) {
@@ -1078,6 +1226,7 @@ public class SprintService {
 
         return SprintResponse.Board.builder()
                 .sprintEnabled(Boolean.TRUE.equals(milestone.getSprintEnabled()))
+                .autoAdopt(isAutoAdopt(milestone))
                 .currentSprint(currentInfo)
                 .sprints(timeline)
                 .gauge(gauge)

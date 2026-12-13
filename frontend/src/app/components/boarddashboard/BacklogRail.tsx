@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Loader2, RotateCcw, TriangleAlert } from 'lucide-react';
 import { checklistAPI, personalTaskAPI } from '../../utils/api';
+import { emitBoardChecklistChanged } from '../../utils/boardSync';
 import type { Feature, Milestone, PersonalTask } from '../../types';
 import { formatRelativeTime } from '../../utils/dateUtils';
 import {
@@ -439,6 +440,7 @@ export function BacklogRail({
 
       try {
         await checklistAPI.deleteItem(boardId, item.task_id, item.id);
+        emitBoardChecklistChanged(item.task_id);
       } catch {
         // 원본이 남았는데 백로그에도 생기면 같은 일이 두 곳에 존재한다 — 되돌린다
         await personalTaskAPI.delete(created.id).catch(() => {});
@@ -468,6 +470,7 @@ export function BacklogRail({
         ...(snapshot.item.start_date ? { start_date: snapshot.item.start_date } : {}),
         ...(snapshot.item.due_date ? { due_date: snapshot.item.due_date } : {}),
       });
+      emitBoardChecklistChanged(snapshot.item.task_id);
       await personalTaskAPI.delete(snapshot.backlogId).catch(() => {});
       setItems((prev) => prev.filter((i) => i.id !== snapshot.backlogId));
       requestAxisRefresh();

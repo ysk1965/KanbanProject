@@ -145,6 +145,15 @@ public class Task extends BaseTimeEntity {
     private LocalDateTime sprintDoneAt;
 
     /**
+     * 사람이 직접 기간을 정했는가(담기·빼기·다음 기간으로 보내기). true면 나눈 마일스톤의 날짜 기반 자동 배치가
+     * 이 태스크를 건드리지 않는다 — 손으로 옮긴 걸 날짜가 다시 끌고 가면 안 된다. 규칙이 놓은 자리는 false.
+     */
+    @Column(name = "sprint_manual", nullable = false)
+    @ColumnDefault("false")
+    @Builder.Default
+    private Boolean sprintManual = false;
+
+    /**
      * 적용된 체크리스트 프리셋 id (유형 라벨용, nullable).
      * 스냅샷 원칙: 적용 시점에 항목이 복사되므로 프리셋 수정/삭제가 체크리스트에 영향을 주지 않는다.
      * FK 없이 서비스 레이어에서 정리한다 (프리셋 삭제 시 null 처리).
@@ -304,6 +313,22 @@ public class Task extends BaseTimeEntity {
         moveToSprintColumn(column);
     }
 
+    /**
+     * 자동 담기 — 이미 끝난 태스크는 Done 컬럼에, 나머지는 시작 컬럼에 조용히 넣는다.
+     * {@link #moveToSprintColumn}과 달리 완료 신호를 내지 않는다(과거에 끝난 일로 제보 완료 알림 등이 다시 나가면 안 된다).
+     */
+    public void adoptIntoSprint(Sprint sprint, SprintColumn startColumn, SprintColumn endColumn) {
+        this.sprint = sprint;
+        this.sprintManual = false;
+        if (Boolean.TRUE.equals(this.isCompleted) && endColumn != null) {
+            this.sprintColumn = endColumn;
+            this.sprintDoneAt = this.completedAt != null ? this.completedAt : LocalDateTime.now(ZoneOffset.UTC);
+        } else {
+            this.sprintColumn = startColumn;
+            this.sprintDoneAt = null;
+        }
+    }
+
     /** 프레임 내 카드 이동 (컬럼 변경). END 도달/이탈에 맞춰 스프린트 완료 시각을 갱신한다. */
     public void moveToSprintColumn(SprintColumn column) {
         this.sprintColumn = column;
@@ -336,8 +361,17 @@ public class Task extends BaseTimeEntity {
     /** 스프린트 종료 시 다음 스프린트로 이월 (Sprint 컬럼부터 다시 시작). */
     public void carryOverTo(Sprint next, SprintColumn startColumn) {
         this.sprint = next;
+        this.sprintManual = true;
         moveToSprintColumn(startColumn);
         this.carryOverCount = (this.carryOverCount == null ? 0 : this.carryOverCount) + 1;
+    }
+
+    public boolean isSprintManual() {
+        return Boolean.TRUE.equals(this.sprintManual);
+    }
+
+    public void markSprintManual(boolean manual) {
+        this.sprintManual = manual;
     }
 
     /** 스프린트 상의 완료 = END 컬럼 도달. 칸반 블록 기준 완료(isCompleted)와는 별개다. */

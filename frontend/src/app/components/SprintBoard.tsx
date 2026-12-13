@@ -48,6 +48,11 @@ import type {
   SprintChecklistLine,
   SprintJiraTask,
 } from '../types';
+import {
+  emitBoardChecklistChanged,
+  emitBoardDataChanged,
+  emitBoardTaskCreated,
+} from '../utils/boardSync';
 import { getAssigneeHex, getInitials } from '../utils/assigneeColor';
 import { useSprintRealtime } from '../hooks/useSprintRealtime';
 import {
@@ -1006,6 +1011,9 @@ export function SprintBoard({
   // 스프린트 1개 = "기간을 나누지 않음"이다. 이때는 시간 칸이 하나뿐이라 스프린트 말과 조작
   // (범위 탭·담김·세그먼트)을 걷어내고 "마일스톤 하나 = 한 덩어리"로 그린다. 데이터·담기 API는 그대로.
   const unsplit = (board?.sprints ?? []).length <= 1;
+  // 자동 담기 — 서버가 미배정 태스크를 조회 때마다 담는다(레벨 1·기간 안 나눈 마일스톤).
+  // 빼도 다음 조회에서 다시 담기므로 빼기 조작을 감춘다.
+  const autoAdopt = !!board?.auto_adopt;
   // 리스트 범위 — 나누지 않았으면 두 범위가 같은 목록이라 탭을 숨기고 'active'로 본다.
   const effectiveListScope = unsplit ? 'active' : listScope;
   /** 컬럼 표시 이름 — 나누지 않았을 때 기본 이름 그대로인 START("Sprint")는 "진행 중"으로 보인다. */
@@ -1868,6 +1876,7 @@ export function SprintBoard({
         target_block_id: targetBlockId,
         position: 0,
       });
+      emitBoardDataChanged();
       return sprintAPI.getSprintBoard(boardId, milestoneId);
     });
   };
@@ -1877,6 +1886,7 @@ export function SprintBoard({
     if (!canEdit || !taskId) return;
     void run(async () => {
       await checklistAPI.toggleItem(boardId, taskId, lineId);
+      emitBoardChecklistChanged(taskId);
       return sprintAPI.getSprintBoard(boardId, milestoneId);
     });
   };
@@ -1895,7 +1905,7 @@ export function SprintBoard({
   };
   // 빼기 — 그 태스크만 미배정(백로그)으로 되돌린다.
   const removeTaskFromSprint = (taskId: string | null | undefined) => {
-    if (!canEdit || !scopeSprintId || !taskId || taskId === '__none__') return;
+    if (autoAdopt || !canEdit || !scopeSprintId || !taskId || taskId === '__none__') return;
     void run(() => sprintAPI.removeTask(boardId, scopeSprintId, taskId));
   };
   // 일괄 담기 — 피쳐 행의 "남은 n개 담기". run()은 busyRef로 직렬화되어 있어
@@ -1934,6 +1944,8 @@ export function SprintBoard({
         title,
         milestone_id: milestoneId,
       });
+      // 같은 탭 WS 이벤트는 페이지가 버리므로 직접 알린다 — 피쳐 상세 모달·블록 보드 동기화(utils/boardSync)
+      emitBoardTaskCreated(created);
       if (intoSprint && scopeSprintId && created?.id) {
         setBoard(await sprintAPI.addTask(boardId, scopeSprintId, created.id));
       } else {
@@ -1981,6 +1993,7 @@ export function SprintBoard({
           assignee_id: memberId,
         });
       }
+      emitBoardChecklistChanged(taskId);
       setBoard(await sprintAPI.getSprintBoard(boardId, milestoneId));
       toast.success(`${memberName} 담당으로 지정했어요 · 항목 ${targets.length}개`);
     } catch (e) {
@@ -1999,6 +2012,7 @@ export function SprintBoard({
       await taskAPI.moveTaskToFeature(boardId, taskId, {
         target_feature_id: featureId,
       });
+      emitBoardDataChanged();
       return sprintAPI.getSprintBoard(boardId, milestoneId);
     });
   };
@@ -2114,6 +2128,20 @@ export function SprintBoard({
   // (개별 태스크는 언제든 담기/빼기로 옮길 수 있어, 이건 정리용 일괄 액션이다.)
   const canPushUnfinished =
     isAdminOrOwner && selectedSprint?.state === 'PAST' && remainingTasks > 0 && !!nextSprint;
+
+  /**
+   * 지난 기간 미완료 알림 — 지금 보는 기간 바로 앞 기간이 끝났는데 못 끝낸 항목이 남았으면
+   * 헤더에 칩으로 알린다. 이월은 자동이 아니라 정리를 잊기 쉽기 때문. 보내기 권한이 있는 관리자에게만.
+   */
+  const prevUnfinished = useMemo(() => {
+    if (!isAdminOrOwner || !selectedSprint || selectedSprint.state === 'PAST') return null;
+    const prev = (board?.sprints ?? []).find(
+      (s) => s.sequence_no === selectedSprint.sequence_no - 1,
+    );
+    if (!prev || prev.state !== 'PAST') return null;
+    const n = unfinishedBySprint[prev.id] ?? 0;
+    return n > 0 ? { sprint: prev, count: n } : null;
+  }, [isAdminOrOwner, selectedSprint, board, unfinishedBySprint]);
 
   // "다음으로 보내기"는 바로 옮기지 않고 미완료 줄을 고르는 다이얼로그를 연다 — 줄 단위 이월.
   const [pushOpen, setPushOpen] = useState(false);
@@ -2416,7 +2444,7 @@ export function SprintBoard({
     const showDetail = !readOnly && !!it.task_id;
     // 빼기 = 이 태스크만 백로그로 복귀. 담기 단위가 태스크라 카드에서 바로 뺄 수 있다.
     const showRemove =
-      canEdit && !readOnly && !isPartial && !!scopeSprintId && !!it.sprint_column_id;
+      !autoAdopt && canEdit && !readOnly && !isPartial && !!scopeSprintId && !!it.sprint_column_id;
     // 줄 스프린트 칩 — 나눌 스프린트가 둘 이상일 때만 의미가 있다.
     const showLineSprint = canEdit && !readOnly && !!it.task_id && (board?.sprints.length ?? 0) > 1;
     const showActions = showRemove || showReview || showDone || showDetail;
@@ -4266,6 +4294,21 @@ export function SprintBoard({
                       </span>
                     );
                   })()}
+                {prevUnfinished && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // 지난 기간으로 옮겨 가 줄 고르기 다이얼로그를 연다 — 보내기 대상은 그 기간의 다음(=지금) 기간.
+                      setSelectedSprintId(prevUnfinished.sprint.id);
+                      setPushOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold tabular-nums shrink-0 bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 transition-colors focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
+                    title={`${prevUnfinished.sprint.name}이 끝났는데 미완료 ${prevUnfinished.count}개가 남았어요 — 골라서 이 기간으로 보냅니다`}
+                  >
+                    <SendHorizontal className="w-3 h-3" />
+                    지난 기간 미완료 {prevUnfinished.count}
+                  </button>
+                )}
 
                 {/* 보임 필터 — 구성원 뷰 전용. 그룹 기준(Feature↔구성원)보다 앞에 둔다:
                       "무엇을 볼까"를 먼저 고르고 "어떻게 자를까"를 뒤에 고르는 순서가
@@ -4525,6 +4568,31 @@ export function SprintBoard({
                   ? 'grid-cols-[minmax(0,1fr)_48px_56px_20px]'
                   : 'grid-cols-[minmax(0,1fr)_48px_20px]';
                 const q = listQuery.trim().toLowerCase();
+                const anyExpanded = tree.some((f) => expandedFeatures.has(f.featureId));
+                // 열 제목 — 섹션 헤더(또는 섹션 없는 화면의 머리 줄) 오른쪽 칸에 붙는다.
+                // "체크(체크리스트 줄)"와 "시작/담김(태스크)"의 분모가 다르다는 사실을 숫자 바로 위에서 말한다.
+                const columnLabels = (
+                  <>
+                    <span
+                      className="text-right text-xs font-medium text-slate-500"
+                      title="완료된 체크리스트 줄 / 전체 줄"
+                    >
+                      체크
+                    </span>
+                    {takeCol && (
+                      <span
+                        className="text-right text-xs font-medium text-slate-500"
+                        title={
+                          unsplit
+                            ? '시작한(보드에 올린) 태스크 / 전체 태스크'
+                            : `${selectedSprint?.name ?? '이 스프린트'}에 담긴 태스크 / 전체 태스크`
+                        }
+                      >
+                        {unsplit ? '시작' : '담김'}
+                      </span>
+                    )}
+                  </>
+                );
                 const taskMatches = (t: SprintItemCard) => t.title.toLowerCase().includes(q);
                 const featMatches = (f: TreeFeature) =>
                   !q || f.featureTitle.toLowerCase().includes(q) || f.tasks.some(taskMatches);
@@ -4604,10 +4672,10 @@ export function SprintBoard({
                       </div>
                     )}
 
-                    {/* 검색 + 컬럼 헤더 — 스크롤 영역 밖에 두어 항상 보인다.
-                        컬럼 헤더가 "체크(체크리스트 줄)"와 "담김(태스크)"의 분모가 다르다는 사실을 먼저 말한다. */}
-                    <div className="px-2 pt-2 pb-1 border-b border-foreground/[0.06]">
-                      <label className="flex items-center gap-2 h-8 px-2.5 rounded-lg border border-foreground/10 bg-foreground/[0.03] focus-within:ring-2 focus-within:ring-bridge-accent/50 transition-all">
+                    {/* 검색 — 스크롤 영역 밖에 두어 항상 보인다. 열 제목(체크·시작)은 섹션 헤더 줄로 옮겨
+                        숫자 바로 위에 붙였다. 모두 펼치기/접기는 검색창 오른쪽 끝에 둔다. */}
+                    <div className="px-2 pt-2 pb-2 border-b border-foreground/[0.06]">
+                      <label className="flex items-center gap-2 h-8 pl-2.5 pr-1 rounded-lg border border-foreground/10 bg-foreground/[0.03] focus-within:ring-2 focus-within:ring-bridge-accent/50 transition-all">
                         <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                         <input
                           value={listQuery}
@@ -4624,65 +4692,33 @@ export function SprintBoard({
                             type="button"
                             onClick={() => setListQuery('')}
                             aria-label="검색어 지우기"
-                            className="shrink-0 text-slate-500 hover:text-foreground transition-colors"
+                            className="shrink-0 w-6 h-6 grid place-items-center rounded-md text-slate-500 hover:text-foreground transition-colors"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
                         )}
-                      </label>
-                      <div
-                        className={`grid ${rowGrid} items-center gap-2 px-2 pt-2 pb-0.5 text-xs text-slate-500`}
-                      >
                         {/* 모두 펼치기 ↔ 모두 접기 — 하나라도 펼쳐져 있으면 접기로 동작 */}
-                        <span className="flex items-center gap-1 min-w-0">
-                          {tree.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedFeatures(
-                                  tree.some((f) => expandedFeatures.has(f.featureId))
-                                    ? new Set()
-                                    : new Set(tree.map((f) => f.featureId)),
-                                )
-                              }
-                              title={
-                                tree.some((f) => expandedFeatures.has(f.featureId))
-                                  ? '모두 접기'
-                                  : '모두 펼치기'
-                              }
-                              aria-label={
-                                tree.some((f) => expandedFeatures.has(f.featureId))
-                                  ? '모두 접기'
-                                  : '모두 펼치기'
-                              }
-                              className="-ml-1 shrink-0 inline-grid place-items-center w-6 h-6 rounded-md text-slate-500 hover:text-foreground hover:bg-foreground/5 transition-colors focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
-                            >
-                              {tree.some((f) => expandedFeatures.has(f.featureId)) ? (
-                                <ChevronsDownUp className="w-3.5 h-3.5" />
-                              ) : (
-                                <ChevronsUpDown className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          )}
-                          피쳐
-                        </span>
-                        <span className="text-right" title="완료된 체크리스트 줄 / 전체 줄">
-                          체크
-                        </span>
-                        {takeCol && (
-                          <span
-                            className="text-right"
-                            title={
-                              unsplit
-                                ? '시작한(보드에 올린) 태스크 / 전체 태스크'
-                                : `${selectedSprint?.name ?? '이 스프린트'}에 담긴 태스크 / 전체 태스크`
-                            }
+                        {tree.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              setExpandedFeatures(
+                                anyExpanded ? new Set() : new Set(tree.map((f) => f.featureId)),
+                              );
+                            }}
+                            title={anyExpanded ? '모두 접기' : '모두 펼치기'}
+                            aria-label={anyExpanded ? '모두 접기' : '모두 펼치기'}
+                            className="shrink-0 w-6 h-6 grid place-items-center rounded-md text-slate-500 hover:text-foreground hover:bg-foreground/5 transition-colors focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
                           >
-                            {unsplit ? '시작' : '담김'}
-                          </span>
+                            {anyExpanded ? (
+                              <ChevronsDownUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronsUpDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
                         )}
-                        <span />
-                      </div>
+                      </label>
                     </div>
 
                     <div className="flex-1 overflow-y-auto custom-scrollbar px-2 pb-3">
@@ -4846,7 +4882,7 @@ export function SprintBoard({
                                   e.stopPropagation();
                                   setActiveAddKey(addKey);
                                 }}
-                                className="relative w-full flex items-center gap-1.5 h-7 pl-[26px] pr-2 rounded-md text-xs text-slate-500 hover:text-bridge-accent hover:bg-bridge-accent/[0.06] transition-colors before:absolute before:left-3 before:inset-y-0 before:w-px before:bg-foreground/10"
+                                className="w-full flex items-center gap-1.5 h-7 pl-[25px] pr-[7px] rounded-md text-xs text-slate-500 hover:text-bridge-accent hover:bg-bridge-accent/[0.06] transition-colors"
                               >
                                 <Plus className="w-3.5 h-3.5 shrink-0" />
                                 태스크 추가
@@ -4893,7 +4929,7 @@ export function SprintBoard({
                                   }
                                 }}
                                 title={it.title}
-                                className={`group/task relative grid ${rowGrid} items-center gap-2 h-[30px] pl-[26px] pr-2 rounded-md transition-colors before:absolute before:left-3 before:inset-y-0 before:w-px before:bg-foreground/10 ${
+                                className={`group/task relative grid ${rowGrid} items-center gap-2 h-[30px] pl-[25px] pr-[7px] rounded-md transition-colors ${
                                   overdue
                                     ? 'bg-rose-500/[0.06] hover:bg-rose-500/10'
                                     : 'hover:bg-foreground/5'
@@ -4974,32 +5010,49 @@ export function SprintBoard({
                                       /{cTotal}
                                     </span>
                                   )}
+                                  {/* 체크리스트 없는 태스크 — 빈칸이면 열이 끊겨 보여 연한 대시로 자리를 지킨다 */}
+                                  {cTotal === 0 && (
+                                    <span className="text-xs text-slate-500/60" aria-hidden>
+                                      –
+                                    </span>
+                                  )}
                                 </div>
-                                {/* 담김 — 담김(✓, 호버 시 빼기) / 담기 버튼 / 옮겨 담기(호버) */}
+                                {/* 담김 — 담김(✓, 호버 시 빼기) / 미담김(◌, 호버 시 담기) / 옮겨 담기(호버).
+                                    담기 알약을 상시 노출하면 화면에서 가장 진한 색이 되어 숫자·이름이 묻힌다.
+                                    터치 기기(hover 없음)에선 알약을 그대로 보여 준다. */}
                                 {takeCol && (
                                   <div className="flex items-center justify-end">
                                     {taken && (
                                       <>
                                         <span
-                                          className="inline-grid place-items-center w-5 h-5 rounded-full bg-bridge-secondary/15 text-bridge-secondary group-hover/task:hidden group-focus-within/task:hidden"
+                                          className={`inline-grid place-items-center w-5 h-5 rounded-full bg-bridge-secondary/15 text-bridge-secondary ${autoAdopt ? '' : 'group-hover/task:hidden group-focus-within/task:hidden'}`}
                                           title={`${selectedSprint?.name ?? '이 스프린트'}에 담김`}
                                         >
                                           <Check className="w-3 h-3" strokeWidth={3} />
                                         </span>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            removeTaskFromSprint(tid);
-                                          }}
-                                          title="스프린트에서 빼기 — 백로그로 돌아가요"
-                                          aria-label={`${it.title} 스프린트에서 빼기`}
-                                          className="hidden group-hover/task:inline-flex group-focus-within/task:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs font-bold text-rose-500 border border-rose-500/30 hover:bg-rose-500/15 transition-colors"
-                                        >
-                                          <Minus className="w-3 h-3" strokeWidth={2.5} />
-                                          빼기
-                                        </button>
+                                        {!autoAdopt && (
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              removeTaskFromSprint(tid);
+                                            }}
+                                            title="스프린트에서 빼기 — 백로그로 돌아가요"
+                                            aria-label={`${it.title} 스프린트에서 빼기`}
+                                            className="hidden group-hover/task:inline-flex group-focus-within/task:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs font-bold text-rose-500 border border-rose-500/30 hover:bg-rose-500/15 transition-colors"
+                                          >
+                                            <Minus className="w-3 h-3" strokeWidth={2.5} />
+                                            빼기
+                                          </button>
+                                        )}
                                       </>
+                                    )}
+                                    {!taken && !it.completed && !elsewhere && (
+                                      <span
+                                        className="w-3.5 h-3.5 rounded-full border-[1.5px] border-dashed border-slate-500/50 group-hover/task:hidden group-focus-within/task:hidden [@media(hover:none)]:hidden"
+                                        title={unsplit ? '아직 시작 안 함' : '아직 안 담김'}
+                                        aria-hidden
+                                      />
                                     )}
                                     {!taken && !it.completed && (
                                       <button
@@ -5014,10 +5067,10 @@ export function SprintBoard({
                                             : `${selectedSprint?.name ?? '스프린트'}에 담기`
                                         }
                                         aria-label={`${it.title} ${selectedSprint?.name ?? '스프린트'}에 담기`}
-                                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs font-bold bg-bridge-accent/15 text-bridge-accent hover:bg-bridge-accent hover:text-white transition-colors ${
+                                        className={`items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs font-bold bg-bridge-accent/15 text-bridge-accent hover:bg-bridge-accent hover:text-white transition-colors ${
                                           elsewhere
-                                            ? 'invisible group-hover/task:visible group-focus-within/task:visible'
-                                            : ''
+                                            ? 'inline-flex invisible group-hover/task:visible group-focus-within/task:visible'
+                                            : 'hidden group-hover/task:inline-flex group-focus-within/task:inline-flex [@media(hover:none)]:inline-flex'
                                         }`}
                                       >
                                         <Plus className="w-3 h-3" strokeWidth={2.5} />
@@ -5048,7 +5101,7 @@ export function SprintBoard({
                                           toggleDoneTasks(feat.featureId);
                                         }}
                                         aria-expanded={showDone}
-                                        className="relative w-full flex items-center gap-1.5 h-7 pl-[26px] pr-2 rounded-md text-xs text-slate-500 hover:text-slate-400 hover:bg-foreground/[0.04] transition-colors before:absolute before:left-3 before:inset-y-0 before:w-px before:bg-foreground/10"
+                                        className="w-full flex items-center gap-1.5 h-7 pl-[25px] pr-[7px] rounded-md text-xs text-slate-500 hover:text-slate-400 hover:bg-foreground/[0.04] transition-colors"
                                       >
                                         <Check
                                           className="w-3 h-3 text-emerald-600 dark:text-emerald-400"
@@ -5066,26 +5119,37 @@ export function SprintBoard({
                                   </>
                                 )}
                                 {/* 인라인 태스크 생성 — 백로그로 생성된다.
-                                    즉시 담고 싶으면 보드 피쳐 컬럼의 입력을 쓴다. */}
-                                {canAddTask && !q && renderAddTaskInput()}
+                                    즉시 담고 싶으면 보드 피쳐 컬럼의 입력을 쓴다.
+                                    평소엔 피쳐 행 호버의 ＋로 연다(상시 한 줄은 공간만 차지).
+                                    호버가 없는 터치 기기에선 고스트 줄을 그대로 둔다. */}
+                                {canAddTask &&
+                                  !q &&
+                                  (activeAddKey === addKey ? (
+                                    renderAddTaskInput()
+                                  ) : (
+                                    <div className="hidden [@media(hover:none)]:block">
+                                      {renderAddTaskInput()}
+                                    </div>
+                                  ))}
                               </div>
                             );
                           };
-                          return (
-                            <Fragment key={feat.featureId}>
+                          const featureContent = (
+                            <>
                               {/* 피쳐 행 — 36px 한 줄. 행 클릭 = 펼침(가장 흔한 의도),
-                                  셰브런은 키보드 경로, 상세(↗)는 호버에만 드러나는 보조 경로.
-                                  펼친 행은 섹션 헤더(28px) 아래에 붙어 어느 피쳐의 태스크인지 놓치지 않는다. */}
+                                  셰브런은 키보드 경로, 상세(↗)·태스크 추가(＋)는 호버에만 드러나는 보조 경로.
+                                  펼친 행은 섹션 헤더(28px) 아래에 붙어 어느 피쳐의 태스크인지 놓치지 않는다.
+                                  펼친 피쳐는 카드(1px 테두리) 안이라 좌우 패딩을 7px로 줄여 숫자 열을 카드 밖 행과 맞춘다. */}
                               <div
                                 onClick={() => {
                                   if (!isEmpty) toggleFeature(feat.featureId);
                                 }}
-                                className={`group/row grid ${rowGrid} items-center gap-2 h-9 px-2 rounded-lg transition-colors ${
+                                className={`group/row grid ${rowGrid} items-center gap-2 h-9 transition-colors ${
                                   isEmpty ? '' : 'cursor-pointer'
                                 } ${
                                   bodyOpen
-                                    ? `sticky ${uiFeatures.showBacklog ? 'top-7' : 'top-0'} z-10 bg-sprint-rail shadow-[0_6px_8px_-8px_rgba(0,0,0,0.6)]`
-                                    : 'hover:bg-foreground/5'
+                                    ? 'sticky top-7 z-10 px-[7px] rounded-t-xl bg-bridge-obsidian'
+                                    : 'px-2 rounded-lg hover:bg-foreground/5'
                                 } ${dimmed ? 'opacity-60 hover:opacity-100' : ''}`}
                               >
                                 <div className="flex items-center gap-2 min-w-0">
@@ -5130,6 +5194,27 @@ export function SprintBoard({
                                       className="shrink-0 w-6 h-6 grid place-items-center rounded-md text-slate-400 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground hover:bg-foreground/[0.08] transition-opacity"
                                     >
                                       <ExternalLink className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                  {/* 태스크 추가 — 펼친 피쳐마다 상시 한 줄을 두는 대신 호버에서 연다.
+                                      빈 피쳐는 행 아래 입력 줄이 이미 있어 숨긴다. */}
+                                  {canAddTask && !isEmpty && !q && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setExpandedFeatures((prev) => {
+                                          const next = new Set(prev);
+                                          next.add(feat.featureId);
+                                          return next;
+                                        });
+                                        setActiveAddKey(addKey);
+                                      }}
+                                      title="태스크 추가"
+                                      aria-label={`${feat.featureTitle}에 태스크 추가`}
+                                      className="shrink-0 w-6 h-6 grid place-items-center rounded-md text-slate-400 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-bridge-accent hover:bg-bridge-accent/[0.08] transition-opacity"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
                                     </button>
                                   )}
                                 </div>
@@ -5217,18 +5302,46 @@ export function SprintBoard({
                                 <div className="pb-1">{renderAddTaskInput()}</div>
                               )}
                               {bodyOpen && renderBody()}
-                            </Fragment>
+                            </>
+                          );
+                          // 펼친 피쳐만 카드로 띄운다 — 지금 무엇을 열어 두었는지와 묶음의 경계가 분명해진다.
+                          return bodyOpen ? (
+                            <div
+                              key={feat.featureId}
+                              className="my-1 rounded-xl border border-foreground/[0.08] bg-bridge-obsidian shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                            >
+                              {featureContent}
+                            </div>
+                          ) : (
+                            <Fragment key={feat.featureId}>{featureContent}</Fragment>
                           );
                         };
-                        // 레벨 게이팅: 담기 개념이 없는 화면(묶음 목록)은 섹션 없이 평면 나열
+                        // 레벨 게이팅: 담기 개념이 없는 화면(묶음 목록)은 섹션 없이 평면 나열.
+                        // 섹션 헤더가 없으니 열 제목은 리스트 맨 위 머리 줄에 붙인다.
                         if (!uiFeatures.showBacklog) {
                           return (
                             <div className="pt-1 space-y-0.5">
+                              <div
+                                className={`sticky top-0 z-20 grid ${rowGrid} items-center gap-2 h-7 px-2 bg-sprint-rail`}
+                              >
+                                <span className="text-xs font-bold text-slate-400">피쳐</span>
+                                {columnLabels}
+                                <span />
+                              </div>
                               {tree.filter(featMatches).map(renderFeatureRow)}
                             </div>
                           );
                         }
+                        // 섹션이 하나뿐이면 접어 봐야 리스트가 텅 빌 뿐이라 접기를 끄고 라벨로만 둔다.
+                        const sectionTrees: [string, TreeFeature[]][] = [
+                          ['이번 스프린트', inSprintTree],
+                          ['백로그', backlogTree],
+                        ];
+                        const visibleSections = sectionTrees.filter(([, t]) => t.some(featMatches));
+                        const collapsible = visibleSections.length > 1;
+                        const firstSection = visibleSections[0]?.[0];
                         // 섹션 — 각자 래퍼를 가져 sticky 헤더가 다음 섹션에 자연스럽게 밀려난다.
+                        // 헤더 한 줄에 [섹션 이름·개수 | 체크 | 시작 | 접기] — 열 제목이 숫자 바로 위에 붙는다.
                         // 완료·빈 피쳐는 섹션 꼬리의 접힘 그룹으로 내려 남은 일이 위에 선다.
                         // label은 접힘 상태 저장 키라 고정하고, 화면 이름(display)만 나누지 않은 상태에 맞게 바꾼다.
                         const renderSection = (
@@ -5238,31 +5351,51 @@ export function SprintBoard({
                         ) => {
                           const visible = feats.filter(featMatches);
                           if (visible.length === 0) return null;
-                          const collapsed = !q && collapsedSections.has(label);
+                          const collapsed = collapsible && !q && collapsedSections.has(label);
                           const active = visible.filter((f) => rankOf(f) === 0);
                           const settled = visible.filter((f) => rankOf(f) !== 0);
                           const doneN = settled.filter((f) => rankOf(f) === 1).length;
                           const emptyN = settled.length - doneN;
                           const settledOpen =
                             !!q || active.length === 0 || expandedSettled.has(label);
-                          return (
-                            <div key={label} className="pt-1">
-                              <button
-                                type="button"
-                                onClick={() => toggleSection(label)}
-                                aria-expanded={!collapsed}
-                                className="sticky top-0 z-20 w-full h-7 px-2 flex items-center gap-1.5 rounded-md bg-sprint-rail text-left hover:bg-foreground/5 transition-colors"
-                              >
-                                <ChevronDown
-                                  className={`w-3.5 h-3.5 text-slate-500 transition-transform motion-reduce:transition-none ${
-                                    collapsed ? '-rotate-90' : ''
-                                  }`}
-                                />
-                                <span className="text-xs font-bold text-slate-400">{display}</span>
+                          const headerCls = `sticky top-0 z-20 w-full grid ${rowGrid} items-center gap-2 h-7 px-2 rounded-md bg-sprint-rail text-left`;
+                          const headerInner = (
+                            <>
+                              <span className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-xs font-bold text-slate-400 truncate">
+                                  {display}
+                                </span>
                                 <span className="text-xs tabular-nums text-slate-500">
                                   {visible.length}
                                 </span>
-                              </button>
+                              </span>
+                              {columnLabels}
+                              <span className="flex items-center justify-center">
+                                {collapsible && (
+                                  <ChevronDown
+                                    className={`w-3.5 h-3.5 text-slate-500 transition-transform motion-reduce:transition-none ${
+                                      collapsed ? '-rotate-90' : ''
+                                    }`}
+                                  />
+                                )}
+                              </span>
+                            </>
+                          );
+                          return (
+                            <div key={label} className={label === firstSection ? 'pt-1' : 'pt-2.5'}>
+                              {collapsible ? (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleSection(label)}
+                                  aria-expanded={!collapsed}
+                                  aria-label={`${display} ${collapsed ? '펼치기' : '접기'}`}
+                                  className={`${headerCls} hover:bg-foreground/5 transition-colors`}
+                                >
+                                  {headerInner}
+                                </button>
+                              ) : (
+                                <div className={headerCls}>{headerInner}</div>
+                              )}
                               {!collapsed && (
                                 <div className="space-y-0.5">
                                   {active.map(renderFeatureRow)}
@@ -5833,6 +5966,7 @@ export function SprintBoard({
           .sort((a, b) => a.sequence_no - b.sequence_no)
           .slice(1)
           .map((s) => s.start_date)}
+        onPreview={(payload) => sprintAPI.previewSplit(boardId, milestoneId, payload)}
         onSubmit={(payload) => void submitSplit(payload)}
       />
 
