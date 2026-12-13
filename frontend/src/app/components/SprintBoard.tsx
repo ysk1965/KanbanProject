@@ -32,6 +32,8 @@ import {
   SendHorizontal,
   MoreHorizontal,
   Search,
+  ChevronsUpDown,
+  ChevronsDownUp,
   CornerDownLeft,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -91,7 +93,10 @@ interface SprintBoardProps {
   /** 좌측 트리 피쳐 카드 헤더의 "열기" 버튼 → 피쳐 상세 모달 */
   onOpenFeature?: (featureId: string) => void;
   /** 좌측 업무 리스트 헤더 "+" → 새 피쳐 생성(제목만). 반환된 피쳐는 곧바로 상세 모달로 이어진다. */
-  onCreateFeature?: (data: { title: string }) => Promise<{ id: string } | null>;
+  onCreateFeature?: (data: {
+    title: string;
+    milestoneId?: string;
+  }) => Promise<{ id: string } | null>;
   /** 칸반 탭 필터바 전체(담당자·피쳐·라벨·상태·검색). 스프린트/JIRA 화면 공용 적용 */
   filterOptions?: FilterOptions;
   /**
@@ -239,8 +244,6 @@ const SPRINT_UNCAT_COLLAPSED_KEY = 'bridge:sprint-uncategorized:collapsed';
 const SPRINT_DOCK_TAB_KEY = 'bridge:sprint-dock:tab';
 /** 우측 도크 폭(px) 저장 키(새로고침해도 유지). */
 const SPRINT_DOCK_WIDTH_KEY = 'bridge:sprint-dock:width';
-/** 피쳐 컬럼 접힘 상태(피쳐 id → 접힘 여부) 저장 키. 명시 토글만 저장하고, 없으면 카드 0장일 때 접힘. */
-const SPRINT_FEATURE_COLS_KEY = 'bridge:sprint-feature-cols:collapsed';
 
 /**
  * 담당 모노그램 — 20px 원에 한 글자. 두 글자 9px는 원 안에서 읽히지 않아 한 글자 12px로 바꿨다.
@@ -421,8 +424,6 @@ export function SprintBoard({
   const [expandedDoneTasks, setExpandedDoneTasks] = useState<Set<string>>(new Set());
   // 업무 리스트: 제목 검색(피쳐·태스크). 클라이언트 필터 — 맞는 태스크가 있는 피쳐는 자동 펼침.
   const [listQuery, setListQuery] = useState('');
-  // 업무 리스트 ⋯ 메뉴(모두 펼치기/접기·마일스톤 콘솔) 열림.
-  const [listMenuOpen, setListMenuOpen] = useState(false);
   // 접힌 섹션 라벨 집합. 백로그는 기본 접힘 — 평소엔 이번 스프린트가 주인공이다.
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => {
     try {
@@ -581,27 +582,6 @@ export function SprintBoard({
     },
     [dockWidth],
   );
-
-  // ── 피쳐 컬럼 접힘 ──
-  // 헤더 클릭으로 44px 레일로 접는다. 명시적으로 토글한 것만 저장하고,
-  // 저장이 없는 컬럼은 카드가 0장일 때 접힌 채로 시작한다(빈 컬럼이 270px을 차지하지 않게).
-  const [featureColCollapsed, setFeatureColCollapsed] = useState<Record<string, boolean>>(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(SPRINT_FEATURE_COLS_KEY) ?? 'null') as unknown;
-      return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
-    } catch {
-      return {};
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(SPRINT_FEATURE_COLS_KEY, JSON.stringify(featureColCollapsed));
-    } catch {
-      /* 프라이빗 모드 등 localStorage 접근 불가 시 무시 */
-    }
-  }, [featureColCollapsed]);
-  const toggleFeatureCol = (featureId: string, next: boolean) =>
-    setFeatureColCollapsed((prev) => ({ ...prev, [featureId]: next }));
 
   // 구성원 간트 모달 — 구성원 컬럼 헤더 클릭 시 해당 구성원 id. null이면 닫힘.
   const [ganttMemberId, setGanttMemberId] = useState<string | null>(null);
@@ -1022,6 +1002,15 @@ export function SprintBoard({
   }, [board, selectedSprintId]);
   /** 담김 판정의 기준 버킷 — 이게 없으면 담기 자체가 성립하지 않는다. */
   const scopeSprintId = selectedSprint?.id ?? null;
+  // 나누지 않은 마일스톤 — 서버가 마일스톤 전체를 덮는 "Sprint 1"을 자동으로 만들기 때문에
+  // 스프린트 1개 = "기간을 나누지 않음"이다. 이때는 시간 칸이 하나뿐이라 스프린트 말과 조작
+  // (범위 탭·담김·세그먼트)을 걷어내고 "마일스톤 하나 = 한 덩어리"로 그린다. 데이터·담기 API는 그대로.
+  const unsplit = (board?.sprints ?? []).length <= 1;
+  // 리스트 범위 — 나누지 않았으면 두 범위가 같은 목록이라 탭을 숨기고 'active'로 본다.
+  const effectiveListScope = unsplit ? 'active' : listScope;
+  /** 컬럼 표시 이름 — 나누지 않았을 때 기본 이름 그대로인 START("Sprint")는 "진행 중"으로 보인다. */
+  const colLabel = (col: { kind?: string; name: string }) =>
+    unsplit && col.kind === 'START' && col.name === 'Sprint' ? '진행 중' : col.name;
 
   // 보드 스코프 — 컬럼에는 전 스프린트의 카드가 함께 내려오므로 선택한 버킷만 남긴다.
   // 컬럼/좌측 트리/게이지가 모두 여기서 파생되어 스프린트 선택과 필터를 동시에 반영한다.
@@ -1262,12 +1251,13 @@ export function SprintBoard({
     if (!title || creatingFeature || !onCreateFeature) return;
     setCreatingFeature(true);
     try {
-      const created = await onCreateFeature({ title });
+      // 지금 보고 있는 마일스톤에 바로 연결 — 빠뜨리면 마일스톤 밖(미지정)으로 생성돼 화면에서 사라진다.
+      const created = await onCreateFeature({ title, milestoneId: milestoneId || undefined });
       setNewFeatureTitle('');
       setAddingFeature(false);
       if (created?.id) onOpenFeature?.(created.id);
     } catch (e) {
-      toast.error(errMessage(e, '피쳐 생성에 실패했어요'));
+      toast.error(errMessage(e, '피처 생성에 실패했어요'));
     } finally {
       setCreatingFeature(false);
     }
@@ -2966,7 +2956,9 @@ export function SprintBoard({
                 className="flex-1 min-w-0 bg-foreground/[0.05] border border-foreground/10 rounded px-2 py-0.5 text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
               />
             ) : (
-              <span className="text-xs font-bold text-foreground truncate flex-1">{col.name}</span>
+              <span className="text-xs font-bold text-foreground truncate flex-1">
+                {colLabel(col)}
+              </span>
             )}
             {isAnchor && !inDock && <span className="text-xs text-slate-500 shrink-0">고정</span>}
             {!inDock && (
@@ -3024,13 +3016,15 @@ export function SprintBoard({
         )}
 
         {/* 카드 스택 — 도크(In Review·Done)는 피쳐별 소그룹으로 묶는다.
-            여러 피쳐가 담기면 카드가 뒤섞여 "어느 피쳐의 일인지"부터 찾게 되기 때문.
+            여러 피처가 담기면 카드가 뒤섞여 "어느 피처의 일인지"부터 찾게 되기 때문.
             START(담기 안내 폴백)는 컬럼 자체가 피쳐 축이 아니라 평면 나열을 유지한다. */}
         <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-2">
           {col.items.length === 0 &&
             (col.kind === 'START' ? (
               <div className="min-h-[80px] grid place-items-center text-xs text-slate-600 text-center px-2">
-                왼쪽 업무 리스트에서 태스크를 담아 시작하세요
+                {unsplit
+                  ? '왼쪽 업무 리스트에서 태스크를 끌어와 시작하세요'
+                  : '왼쪽 업무 리스트에서 태스크를 담아 시작하세요'}
               </div>
             ) : (
               // 빈 도크 — 드롭 존 안내. 드래그 중엔 테두리가 실선으로 살아난다.
@@ -3050,7 +3044,7 @@ export function SprintBoard({
                     : undefined
                 }
               >
-                {col.kind === 'END' ? '여기에 놓으면 완료' : `여기에 놓으면 ${col.name}`}
+                {col.kind === 'END' ? '여기에 놓으면 완료' : `여기에 놓으면 ${colLabel(col)}`}
               </div>
             ))}
           {col.kind === 'START'
@@ -3218,8 +3212,6 @@ export function SprintBoard({
     const key = `feat-${fc.featureId}`;
     const pct = fc.total > 0 ? Math.round((fc.doneTotal / fc.total) * 100) : 0;
     const complete = fc.total > 0 && fc.doneTotal === fc.total;
-    // 접힘 — 명시 토글이 있으면 그것, 없으면 카드 0장일 때 접힘.
-    const collapsed = featureColCollapsed[fc.featureId] ?? fc.items.length === 0;
     const isOver = dragOverCol === key;
     const dropProps = {
       onDragOver: (e: React.DragEvent) => {
@@ -3233,36 +3225,6 @@ export function SprintBoard({
         if (startColumn) void onDropColumn(e, startColumn);
       },
     };
-    // 접힌 레일 — 이름·카드 수만. 그대로 드롭 존이고, 클릭하면 펼친다.
-    if (collapsed) {
-      return (
-        <div
-          key={key}
-          {...dropProps}
-          className={`w-11 shrink-0 self-start max-h-full flex flex-col rounded-2xl border bg-sprint-col overflow-hidden transition-colors ${
-            isOver ? 'border-bridge-accent/60' : 'border-sprint-border'
-          }`}
-        >
-          <div className="h-[3px] shrink-0" style={{ background: accent }} />
-          <button
-            type="button"
-            onClick={() => toggleFeatureCol(fc.featureId, false)}
-            aria-expanded={false}
-            aria-label={`${fc.featureTitle} 컬럼 펼치기 (카드 ${fc.items.length}장)`}
-            title={`${fc.featureTitle} · 카드 ${fc.items.length}장 — 클릭해서 펼치기`}
-            className="flex-1 min-h-[160px] w-full flex flex-col items-center gap-2 pt-3 pb-3 hover:bg-foreground/[0.04] transition-colors focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
-          >
-            <span className="text-xs font-bold tabular-nums text-slate-400">{fc.items.length}</span>
-            <span
-              className="text-xs font-bold text-foreground max-h-[220px] overflow-hidden"
-              style={{ writingMode: 'vertical-rl' }}
-            >
-              {fc.featureTitle}
-            </span>
-          </button>
-        </div>
-      );
-    }
     return (
       <div
         key={key}
@@ -3273,17 +3235,14 @@ export function SprintBoard({
       >
         {/* 컬럼 상단 Feature 색 레일 — 피쳐 색은 여기 하나뿐이다(카드·헤더 도트엔 칠하지 않는다) */}
         <div className="h-[3px] shrink-0" style={{ background: accent }} />
-        {/* 헤더 — 이름 · 진행(미니바+분수) · 상세 · 접기. "FEATURE" 라벨은 모든 컬럼이 같아 걷어냈다. */}
+        {/* 헤더 — 이름 · 진행(미니바+분수) · 상세. "FEATURE" 라벨은 모든 컬럼이 같아 걷어냈다. */}
         <div className="px-3 py-2 border-b border-foreground/[0.06] flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => toggleFeatureCol(fc.featureId, true)}
-            aria-expanded={true}
-            className="flex-1 min-w-0 text-left text-xs font-bold text-foreground truncate rounded focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
-            title={`${fc.featureTitle} — 클릭해서 접기`}
+          <span
+            className="flex-1 min-w-0 text-xs font-bold text-foreground truncate"
+            title={fc.featureTitle}
           >
             {fc.featureTitle}
-          </button>
+          </span>
           <span
             className="flex items-center gap-1.5 shrink-0"
             title={`체크리스트 ${fc.doneTotal}/${fc.total} 완료 (${pct}%)`}
@@ -3307,22 +3266,13 @@ export function SprintBoard({
             <button
               type="button"
               onClick={() => onOpenFeature(fc.featureId)}
-              title="피쳐 열기"
-              aria-label="피쳐 열기"
+              title="피처 열기"
+              aria-label="피처 열기"
               className="shrink-0 w-5 h-5 grid place-items-center rounded-md text-slate-500 hover:text-bridge-accent hover:bg-bridge-accent/[0.12] focus:outline-none focus:ring-2 focus:ring-bridge-accent/50 transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => toggleFeatureCol(fc.featureId, true)}
-            title="컬럼 접기"
-            aria-label={`${fc.featureTitle} 컬럼 접기`}
-            className="shrink-0 w-5 h-5 grid place-items-center rounded-md text-slate-500 hover:text-foreground hover:bg-foreground/[0.08] focus:outline-none focus:ring-2 focus:ring-bridge-accent/50 transition-colors"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
         </div>
 
         {/* 태스크 카드 스택 — 카드 1건이 태스크 1건이라 소그룹 없이 평면 나열한다.
@@ -3713,7 +3663,7 @@ export function SprintBoard({
                 {filterChip('all', '전체', uncatCounts.all)}
                 {uncatCounts.assignee > 0 &&
                   filterChip('assignee', '담당 없음', uncatCounts.assignee)}
-                {uncatCounts.feature > 0 && filterChip('feature', '피쳐 없음', uncatCounts.feature)}
+                {uncatCounts.feature > 0 && filterChip('feature', '피처 없음', uncatCounts.feature)}
               </div>
               {canEdit && (
                 <span className="ml-auto shrink-0 text-xs text-slate-600 hidden lg:block">
@@ -3965,28 +3915,51 @@ export function SprintBoard({
     );
   };
 
+  // 마일스톤 선택 — 상단 마일스톤 칩이 "전체/미지정"이라 하나로 좁혀지지 않았을 때만 쓴다(controlled=false).
+  // 스프린트 줄이 있으면 그 줄 맨 앞(마일스톤 이름 자리)에 끼워 넣어 한 줄을 통째로 쓰지 않는다.
+  const milestoneSelect = (
+    <span className="relative inline-flex shrink-0">
+      <select
+        value={internalMid}
+        onChange={(e) => setInternalMid(e.target.value)}
+        aria-label="마일스톤 선택"
+        title="스프린트를 볼 마일스톤"
+        className="appearance-none bg-foreground/[0.04] border border-foreground/10 rounded-lg py-1 pl-2.5 pr-7 text-xs font-bold text-foreground max-w-[18ch] truncate focus:outline-none focus:ring-2 focus:ring-bridge-accent/50 cursor-pointer"
+      >
+        {milestones.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.title}
+          </option>
+        ))}
+      </select>
+      <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+    </span>
+  );
+  const inlineMilestoneSelect =
+    !controlled && groupBy !== 'jira' && uiFeatures.showSprint && (board?.sprints ?? []).length > 0;
+
+  // 마일스톤 관리 콘솔 — 마일스톤 전체를 다루므로 업무 리스트 메뉴가 아니라 마일스톤(스프린트) 줄에 둔다.
+  const consoleButton = milestoneId ? (
+    <button
+      type="button"
+      onClick={() => setConsoleOpen(true)}
+      title="마일스톤 관리 콘솔"
+      aria-label="마일스톤 관리 콘솔 열기"
+      aria-haspopup="dialog"
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border border-foreground/10 bg-foreground/[0.04] text-slate-400 hover:text-foreground hover:border-foreground/20 transition-colors shrink-0 focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
+    >
+      <LayoutGrid className="w-3.5 h-3.5" />
+      콘솔
+    </button>
+  ) : null;
+
   return (
     <div className="flex flex-col h-full">
       {/* 상단 컨트롤 바 */}
       <div className="shrink-0 px-4 md:px-6 py-3 border-b border-foreground/[0.08] bg-bridge-obsidian">
-        {/* 마일스톤 드롭다운 (칸반 탭 연동 시 숨김) */}
-        {!controlled && (
-          <div className="flex items-center gap-3 flex-wrap mb-3">
-            <div className="relative">
-              <select
-                value={internalMid}
-                onChange={(e) => setInternalMid(e.target.value)}
-                className="appearance-none bg-foreground/[0.04] border border-foreground/10 rounded-lg py-1.5 pl-3 pr-8 text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-bridge-accent/50 cursor-pointer"
-              >
-                {milestones.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.title}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-          </div>
+        {/* 마일스톤 드롭다운 — 스프린트 줄에 끼워 넣을 수 없는 화면(JIRA·레벨1·스프린트 없음)에서만 단독 줄 */}
+        {!controlled && !inlineMilestoneSelect && (
+          <div className="flex items-center gap-3 flex-wrap mb-3">{milestoneSelect}</div>
         )}
 
         {/* Feature 요약 스트립 — 숨김(피쳐 필터 UI 제거). featureFilter 상태는 유지되나 UI 미노출. */}
@@ -4047,7 +4020,7 @@ export function SprintBoard({
                           : f.featureTitle
                       }
                       aria-label={
-                        canOpen ? `${f.featureTitle} 피쳐 열기` : `${f.featureTitle} 필터`
+                        canOpen ? `${f.featureTitle} 피처 열기` : `${f.featureTitle} 필터`
                       }
                       className="w-full text-left px-2.5 py-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
                     >
@@ -4083,7 +4056,7 @@ export function SprintBoard({
                           toggleFeatureFilter(f.featureId);
                         }}
                         aria-pressed={selected}
-                        title={selected ? '이 피쳐 필터 해제' : '이 피쳐만 보기'}
+                        title={selected ? '이 피처 필터 해제' : '이 피처만 보기'}
                         aria-label={
                           selected ? `${f.featureTitle} 필터 해제` : `${f.featureTitle}만 보기`
                         }
@@ -4143,6 +4116,7 @@ export function SprintBoard({
               </span>
             )}
             <span className="flex-1" />
+            {consoleButton}
             {jiraStatus && (
               <JiraSyncIndicator
                 boardId={boardId}
@@ -4196,6 +4170,7 @@ export function SprintBoard({
                 style={{ width: `${board?.gauge?.percentage ?? 0}%` }}
               />
             </span>
+            {consoleButton}
           </div>
         ) : (
           <div className="flex items-center gap-2 flex-wrap">
@@ -4203,6 +4178,7 @@ export function SprintBoard({
             {(board?.sprints ?? []).length > 0 ? (
               <SprintSegmentBar
                 milestoneTitle={milestone?.title ?? '마일스톤'}
+                titleSlot={inlineMilestoneSelect ? milestoneSelect : undefined}
                 milestoneStart={milestone?.start_date ?? null}
                 milestoneEnd={milestone?.end_date ?? null}
                 sprints={board?.sprints ?? []}
@@ -4255,9 +4231,6 @@ export function SprintBoard({
                   } · 진행 현황 자세히 보기`}
                   className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-foreground/5 transition-colors shrink-0 focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
                 >
-                  <span className="hidden md:inline text-xs font-bold text-foreground whitespace-nowrap">
-                    {selectedSprint.name}
-                  </span>
                   {/* 스프린트 진척은 탭과 무관하게 한 잣대(체크리스트 줄)로 잰다.
                       JIRA 이슈가 어디까지 갔는지는 층위가 달라 보드 바닥 스트립(jiraFlow)이 전담. */}
                   <span className="text-base font-bold text-foreground tabular-nums leading-none">
@@ -4276,7 +4249,8 @@ export function SprintBoard({
                     </span>
                   )}
                 </button>
-                {selectedSprint.state === 'CURRENT' &&
+                {!unsplit &&
+                  selectedSprint.state === 'CURRENT' &&
                   selectedSprint.end_date &&
                   (() => {
                     const d = getDDay(selectedSprint.end_date);
@@ -4387,6 +4361,21 @@ export function SprintBoard({
                   </div>
                 )}
 
+                {/* 기간 나누기 — 나누지 않은 마일스톤에선 메뉴 속 "분할 조정" 대신 겉으로 꺼낸다 */}
+                {unsplit && isAdminOrOwner && (
+                  <button
+                    type="button"
+                    onClick={() => setSplitOpen(true)}
+                    title="마일스톤 기간을 스프린트로 나눕니다"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border border-dashed border-foreground/20 text-slate-400 hover:text-foreground hover:border-foreground/30 transition-colors shrink-0 focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
+                  >
+                    <Split className="w-3.5 h-3.5" />
+                    기간 나누기
+                  </button>
+                )}
+
+                {consoleButton}
+
                 {/* ⋯ 메뉴 — 저빈도 액션(미완료 보내기·분할 조정·JIRA 연결)과 스프린트 요약 */}
                 <Popover open={moreOpen} onOpenChange={setMoreOpen}>
                   <PopoverTrigger asChild>
@@ -4429,7 +4418,7 @@ export function SprintBoard({
                         </span>
                       </button>
                     )}
-                    {isAdminOrOwner && (
+                    {isAdminOrOwner && !unsplit && (
                       <button
                         type="button"
                         onClick={() => {
@@ -4463,6 +4452,8 @@ export function SprintBoard({
                 </Popover>
               </>
             )}
+            {/* 스프린트가 아직 없어 우측 도구가 비어도 콘솔은 열 수 있어야 한다 */}
+            {!selectedSprint && consoleButton}
           </div>
         )}
         {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
@@ -4541,18 +4532,48 @@ export function SprintBoard({
                   f.total === 0 ? 2 : f.completed === f.total ? 1 : 0;
                 return (
                   <>
-                    {/* 헤더 — 이름 · 범위 · 새 피쳐 · ⋯ · 접기. 저빈도 액션은 ⋯ 안으로. */}
+                    {/* 헤더 1단 — 이름 · 새 피쳐 · 접기. 범위 탭은 2단으로 내려 제목이 밀려 사라지지 않게 한다. */}
                     <div className="px-3 py-2 border-b border-foreground/[0.06] flex items-center gap-1.5">
                       <span className="text-xs font-bold uppercase tracking-widest text-slate-400 truncate flex-1 min-w-0">
                         {uiFeatures.showBacklog ? '업무 리스트' : '묶음 목록'}
                       </span>
-                      {/* 리스트 범위 — 이번 스프린트(미배치 포함) / 모든 스프린트(지난 스프린트 완료 포함).
-                          "진행/전체"는 상태 필터로 오해되어 스프린트 축이 드러나는 이름으로 바꿨다. */}
-                      {uiFeatures.showBacklog && (
+                      {/* 새 피쳐 추가 — 헤더에서 유일한 액센트 버튼. 무엇을 만드는지 라벨로 밝힌다. */}
+                      {canEdit && onCreateFeature && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddingFeature(true);
+                            setNewFeatureTitle('');
+                          }}
+                          title="새 피처 추가"
+                          aria-label="새 피처 추가"
+                          className="shrink-0 inline-flex items-center gap-1 h-7 px-2 rounded-lg border border-bridge-accent/35 bg-bridge-accent/15 text-bridge-accent text-xs font-bold hover:bg-bridge-accent hover:text-white transition-colors focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          피쳐
+                        </button>
+                      )}
+                      {/* 패널 접기 */}
+                      <button
+                        type="button"
+                        onClick={() => setPanelCollapsed(true)}
+                        title="업무 리스트 접기"
+                        aria-label="업무 리스트 접기"
+                        className="shrink-0 inline-grid place-items-center w-7 h-7 rounded-lg border border-foreground/10 bg-foreground/[0.03] text-slate-400 hover:text-foreground hover:border-foreground/20 transition-colors focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
+                      >
+                        <PanelLeftClose className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {/* 헤더 2단 — 리스트 범위: 이번 스프린트(미배치 포함) / 모든 스프린트(지난 스프린트 완료 포함).
+                        "진행/전체"는 상태 필터로 오해되어 스프린트 축이 드러나는 이름으로 바꿨다.
+                        리스트에 무엇이 보이는지 정하는 주 전환이라 메뉴에 숨기지 않고 패널 폭 전체로 둔다. */}
+                    {uiFeatures.showBacklog && !unsplit && (
+                      <div className="px-2 pt-2">
                         <div
                           role="group"
                           aria-label="업무 리스트 범위"
-                          className="shrink-0 flex items-center rounded-lg border border-foreground/10 bg-foreground/[0.03] p-0.5"
+                          className="flex items-center rounded-lg border border-foreground/10 bg-foreground/[0.03] p-0.5"
                         >
                           {(
                             [
@@ -4570,7 +4591,7 @@ export function SprintBoard({
                                   ? '미배치 + 이번 스프린트에 담긴 태스크만'
                                   : '다른 스프린트에 담긴 태스크까지 모두'
                               }
-                              className={`px-2 py-0.5 rounded-md text-xs font-bold whitespace-nowrap transition-colors ${
+                              className={`flex-1 px-2 py-1 rounded-md text-xs font-bold whitespace-nowrap transition-colors ${
                                 listScope === opt.key
                                   ? 'bg-bridge-accent/15 text-bridge-accent'
                                   : 'text-slate-500 hover:text-slate-400'
@@ -4580,86 +4601,8 @@ export function SprintBoard({
                             </button>
                           ))}
                         </div>
-                      )}
-                      {/* 새 피쳐 추가 — 헤더에서 유일한 액센트 버튼 */}
-                      {canEdit && onCreateFeature && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAddingFeature(true);
-                            setNewFeatureTitle('');
-                          }}
-                          title="새 피쳐 추가"
-                          aria-label="새 피쳐 추가"
-                          className="shrink-0 inline-grid place-items-center w-7 h-7 rounded-lg border border-bridge-accent/35 bg-bridge-accent/15 text-bridge-accent hover:bg-bridge-accent hover:text-white transition-colors"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                      )}
-                      {/* ⋯ 메뉴 — 마일스톤 콘솔·모두 펼치기/접기 */}
-                      <Popover open={listMenuOpen} onOpenChange={setListMenuOpen}>
-                        <PopoverTrigger asChild>
-                          <button
-                            type="button"
-                            aria-label="업무 리스트 메뉴"
-                            title="업무 리스트 메뉴"
-                            className="shrink-0 inline-grid place-items-center w-7 h-7 rounded-lg border border-foreground/10 bg-foreground/[0.03] text-slate-400 hover:text-foreground hover:border-foreground/20 transition-colors focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
-                          >
-                            <MoreHorizontal className="w-4 h-4" />
-                          </button>
-                        </PopoverTrigger>
-                        <PopoverContent
-                          align="end"
-                          className="w-52 p-1 bg-bridge-obsidian border-foreground/10"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setListMenuOpen(false);
-                              setExpandedFeatures(new Set(tree.map((f) => f.featureId)));
-                            }}
-                            className="flex items-center gap-2 w-full px-2.5 py-2 rounded-lg text-xs font-bold text-left text-foreground hover:bg-foreground/5 transition-colors"
-                          >
-                            <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                            모두 펼치기
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setListMenuOpen(false);
-                              setExpandedFeatures(new Set());
-                            }}
-                            className="flex items-center gap-2 w-full px-2.5 py-2 rounded-lg text-xs font-bold text-left text-foreground hover:bg-foreground/5 transition-colors"
-                          >
-                            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-                            모두 접기
-                          </button>
-                          {milestoneId && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setListMenuOpen(false);
-                                setConsoleOpen(true);
-                              }}
-                              className="flex items-center gap-2 w-full px-2.5 py-2 rounded-lg text-xs font-bold text-left text-foreground hover:bg-foreground/5 transition-colors border-t border-foreground/[0.08] mt-1 pt-2.5"
-                            >
-                              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-                              마일스톤 관리 콘솔
-                            </button>
-                          )}
-                        </PopoverContent>
-                      </Popover>
-                      {/* 패널 접기 */}
-                      <button
-                        type="button"
-                        onClick={() => setPanelCollapsed(true)}
-                        title="업무 리스트 접기"
-                        aria-label="업무 리스트 접기"
-                        className="shrink-0 inline-grid place-items-center w-7 h-7 rounded-lg border border-foreground/10 bg-foreground/[0.03] text-slate-400 hover:text-foreground hover:border-foreground/20 transition-colors"
-                      >
-                        <PanelLeftClose className="w-4 h-4" />
-                      </button>
-                    </div>
+                      </div>
+                    )}
 
                     {/* 검색 + 컬럼 헤더 — 스크롤 영역 밖에 두어 항상 보인다.
                         컬럼 헤더가 "체크(체크리스트 줄)"와 "담김(태스크)"의 분모가 다르다는 사실을 먼저 말한다. */}
@@ -4672,7 +4615,7 @@ export function SprintBoard({
                           onKeyDown={(e) => {
                             if (e.key === 'Escape') setListQuery('');
                           }}
-                          placeholder="피쳐·태스크 검색"
+                          placeholder="피처·태스크 검색"
                           aria-label="업무 리스트 검색"
                           className="flex-1 min-w-0 bg-transparent outline-none text-xs text-foreground placeholder-slate-500"
                         />
@@ -4690,16 +4633,52 @@ export function SprintBoard({
                       <div
                         className={`grid ${rowGrid} items-center gap-2 px-2 pt-2 pb-0.5 text-xs text-slate-500`}
                       >
-                        <span>피쳐</span>
+                        {/* 모두 펼치기 ↔ 모두 접기 — 하나라도 펼쳐져 있으면 접기로 동작 */}
+                        <span className="flex items-center gap-1 min-w-0">
+                          {tree.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedFeatures(
+                                  tree.some((f) => expandedFeatures.has(f.featureId))
+                                    ? new Set()
+                                    : new Set(tree.map((f) => f.featureId)),
+                                )
+                              }
+                              title={
+                                tree.some((f) => expandedFeatures.has(f.featureId))
+                                  ? '모두 접기'
+                                  : '모두 펼치기'
+                              }
+                              aria-label={
+                                tree.some((f) => expandedFeatures.has(f.featureId))
+                                  ? '모두 접기'
+                                  : '모두 펼치기'
+                              }
+                              className="-ml-1 shrink-0 inline-grid place-items-center w-6 h-6 rounded-md text-slate-500 hover:text-foreground hover:bg-foreground/5 transition-colors focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
+                            >
+                              {tree.some((f) => expandedFeatures.has(f.featureId)) ? (
+                                <ChevronsDownUp className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronsUpDown className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                          피쳐
+                        </span>
                         <span className="text-right" title="완료된 체크리스트 줄 / 전체 줄">
                           체크
                         </span>
                         {takeCol && (
                           <span
                             className="text-right"
-                            title={`${selectedSprint?.name ?? '이 스프린트'}에 담긴 태스크 / 전체 태스크`}
+                            title={
+                              unsplit
+                                ? '시작한(보드에 올린) 태스크 / 전체 태스크'
+                                : `${selectedSprint?.name ?? '이 스프린트'}에 담긴 태스크 / 전체 태스크`
+                            }
                           >
-                            담김
+                            {unsplit ? '시작' : '담김'}
                           </span>
                         )}
                         <span />
@@ -4729,8 +4708,8 @@ export function SprintBoard({
                               if (!newFeatureTitle.trim() && !creatingFeature)
                                 setAddingFeature(false);
                             }}
-                            placeholder="새 피쳐 이름…"
-                            aria-label="새 피쳐 이름"
+                            placeholder="새 피처 이름…"
+                            aria-label="새 피처 이름"
                             className="flex-1 min-w-0 bg-transparent outline-none text-xs font-medium text-foreground placeholder-slate-500"
                           />
                           {creatingFeature ? (
@@ -4756,7 +4735,7 @@ export function SprintBoard({
                       )}
                       {tree.length > 0 && q && !tree.some(featMatches) && (
                         <p className="text-xs text-slate-500 text-center py-8">
-                          "{listQuery.trim()}"에 맞는 피쳐·태스크가 없어요.
+                          "{listQuery.trim()}"에 맞는 피처·태스크가 없어요.
                         </p>
                       )}
                       {(() => {
@@ -4774,7 +4753,7 @@ export function SprintBoard({
                           // 검색 중엔 피쳐 이름이 맞으면 전부, 아니면 맞는 태스크만 남긴다.
                           // 분수·게이지는 범위와 무관하게 전체 기준 — 숨겼다고 진척이 줄면 거짓말이 된다.
                           const scopedTasks =
-                            listScope === 'all'
+                            effectiveListScope === 'all'
                               ? feat.tasks
                               : feat.tasks.filter((t) => !t.sprint_id || takenHere(t));
                           const bodyTasks =
@@ -4956,9 +4935,9 @@ export function SprintBoard({
                                         background: `${columnAccent(col)}26`,
                                         color: columnAccent(col),
                                       }}
-                                      title={`담김 · ${col.name}`}
+                                      title={`${unsplit ? '시작' : '담김'} · ${colLabel(col)}`}
                                     >
-                                      <span className="truncate">{col.name}</span>
+                                      <span className="truncate">{colLabel(col)}</span>
                                     </span>
                                   )}
                                   {/* 다른 버킷에 담김 — 어느 스프린트가 데려갔는지만 밝힌다. 눌러서 이동. */}
@@ -5146,8 +5125,8 @@ export function SprintBoard({
                                         e.stopPropagation();
                                         onOpenFeature(feat.featureId);
                                       }}
-                                      title="피쳐 상세 열기"
-                                      aria-label={`${feat.featureTitle} 피쳐 상세 열기`}
+                                      title="피처 상세 열기"
+                                      aria-label={`${feat.featureTitle} 피처 상세 열기`}
                                       className="shrink-0 w-6 h-6 grid place-items-center rounded-md text-slate-400 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 hover:text-foreground hover:bg-foreground/[0.08] transition-opacity"
                                     >
                                       <ExternalLink className="w-3 h-3" />
@@ -5251,7 +5230,12 @@ export function SprintBoard({
                         }
                         // 섹션 — 각자 래퍼를 가져 sticky 헤더가 다음 섹션에 자연스럽게 밀려난다.
                         // 완료·빈 피쳐는 섹션 꼬리의 접힘 그룹으로 내려 남은 일이 위에 선다.
-                        const renderSection = (label: string, feats: TreeFeature[]) => {
+                        // label은 접힘 상태 저장 키라 고정하고, 화면 이름(display)만 나누지 않은 상태에 맞게 바꾼다.
+                        const renderSection = (
+                          label: string,
+                          feats: TreeFeature[],
+                          display: string = label,
+                        ) => {
                           const visible = feats.filter(featMatches);
                           if (visible.length === 0) return null;
                           const collapsed = !q && collapsedSections.has(label);
@@ -5274,7 +5258,7 @@ export function SprintBoard({
                                     collapsed ? '-rotate-90' : ''
                                   }`}
                                 />
-                                <span className="text-xs font-bold text-slate-400">{label}</span>
+                                <span className="text-xs font-bold text-slate-400">{display}</span>
                                 <span className="text-xs tabular-nums text-slate-500">
                                   {visible.length}
                                 </span>
@@ -5297,7 +5281,7 @@ export function SprintBoard({
                                       <span className="tabular-nums">
                                         {doneN > 0 && `완료 ${doneN}`}
                                         {doneN > 0 && emptyN > 0 && ' · '}
-                                        {emptyN > 0 && `빈 피쳐 ${emptyN}`}
+                                        {emptyN > 0 && `빈 피처 ${emptyN}`}
                                       </span>
                                     </button>
                                   )}
@@ -5314,8 +5298,16 @@ export function SprintBoard({
                               sprintId: scopeSprintId,
                               sprintName: selectedSprint?.name ?? null,
                             })}
-                            {renderSection('이번 스프린트', inSprintTree)}
-                            {renderSection('백로그', backlogTree)}
+                            {renderSection(
+                              '이번 스프린트',
+                              inSprintTree,
+                              unsplit ? '진행 중' : '이번 스프린트',
+                            )}
+                            {renderSection(
+                              '백로그',
+                              backlogTree,
+                              unsplit ? '아직 시작 안 함' : '백로그',
+                            )}
                           </>
                         );
                       })()}

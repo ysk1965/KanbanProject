@@ -599,9 +599,9 @@ export function MilestoneConsoleModal({
       setSelectedId(feature.id);
       setFeatName('');
       setFeatFormOpen(false);
-      showToast(`피쳐 "${title}" 추가 · 마일스톤에 연결됨`);
+      showToast(`피처 "${title}" 추가 · 마일스톤에 연결됨`);
     } catch {
-      showToast('피쳐 생성에 실패했습니다');
+      showToast('피처 생성에 실패했습니다');
     } finally {
       setCreatingFeature(false);
     }
@@ -1046,7 +1046,7 @@ export function MilestoneConsoleModal({
         <nav
           role="tablist"
           aria-orientation="vertical"
-          aria-label="피쳐"
+          aria-label="피처"
           className="w-40 md:w-[218px] shrink-0 border-r border-foreground/[0.08] overflow-y-auto custom-scrollbar p-2 flex flex-col gap-0.5"
         >
           {features.map((f) => {
@@ -1102,8 +1102,8 @@ export function MilestoneConsoleModal({
                       setFeatFormOpen(false);
                     }
                   }}
-                  placeholder="새 피쳐 이름…"
-                  aria-label="새 피쳐 이름"
+                  placeholder="새 피처 이름…"
+                  aria-label="새 피처 이름"
                   className="w-full bg-transparent text-[13px] text-foreground placeholder-slate-500 focus:outline-none"
                 />
                 <div className="flex items-center gap-1.5">
@@ -1112,7 +1112,7 @@ export function MilestoneConsoleModal({
                       key={c}
                       type="button"
                       onClick={() => setFeatColor(c)}
-                      aria-label={`피쳐 색 ${c}`}
+                      aria-label={`피처 색 ${c}`}
                       aria-pressed={featColor === c}
                       className={`w-4 h-4 rounded-full shrink-0 transition-transform ${
                         featColor === c ? 'ring-2 ring-foreground/70 scale-110' : 'hover:scale-110'
@@ -1133,7 +1133,7 @@ export function MilestoneConsoleModal({
                   <button
                     type="button"
                     onClick={() => setFeatFormOpen(false)}
-                    aria-label="피쳐 추가 취소"
+                    aria-label="피처 추가 취소"
                     className="shrink-0 grid place-items-center w-7 h-7 rounded-lg text-slate-400 hover:text-foreground hover:bg-foreground/5 transition-colors"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -1150,7 +1150,7 @@ export function MilestoneConsoleModal({
                 }}
                 className="w-full flex items-center gap-1.5 min-h-[38px] pl-3.5 pr-2.5 py-1.5 rounded-lg text-[13px] font-medium text-slate-500 hover:text-bridge-accent hover:bg-foreground/5 transition-colors"
               >
-                <Plus className="w-4 h-4" /> 피쳐
+                <Plus className="w-4 h-4" /> 피처
               </button>
             ))}
         </nav>
@@ -1171,8 +1171,8 @@ export function MilestoneConsoleModal({
             ) : !selectedFeature ? (
               <div className="h-full grid place-items-center text-sm text-slate-500">
                 {canEdit
-                  ? '＋ 피쳐를 눌러 첫 피쳐를 만들어 보세요'
-                  : '이 마일스톤에 연결된 피쳐가 없습니다'}
+                  ? '＋ 피처를 눌러 첫 피처를 만들어 보세요'
+                  : '이 마일스톤에 연결된 피처가 없습니다'}
               </div>
             ) : (
               <div className="flex gap-3 items-stretch h-full">
@@ -1559,7 +1559,7 @@ export function MilestoneConsoleModal({
       <div className="flex items-center gap-3 px-5 py-3 border-t border-foreground/[0.08] shrink-0">
         <span className="text-xs text-slate-500">
           {canEdit
-            ? '카드를 다른 태스크로 끌어 이동 · 클릭하면 상세 열기 · ＋로 피쳐/태스크/항목 추가'
+            ? '카드를 다른 태스크로 끌어 이동 · 클릭하면 상세 열기 · ＋로 피처/태스크/항목 추가'
             : '읽기 전용 · 카드를 클릭하면 상세 열기'}
           {hasPager && ' · ⌥←/→ 마일스톤 이동'}
         </span>

@@ -229,13 +229,7 @@ public class TaskService {
         int taskNumber = board.nextTaskNumber();
         String taskKey = board.getKeyPrefix() + "-" + taskNumber;
 
-        // 마일스톤 결정: 명시 요청이 있으면 그것(필요 시 피처 자동 연결), 없으면 피처의 대표 마일스톤
-        Milestone milestone;
-        if (request.getMilestoneId() != null && !request.getMilestoneId().isEmpty()) {
-            milestone = resolveAndLinkMilestone(board, feature, request.getMilestoneId());
-        } else {
-            milestone = featurePrimaryMilestone(feature.getId());
-        }
+        Milestone milestone = resolveCreateMilestone(board, feature, request.getMilestoneId());
 
         Task task = Task.builder()
                 .feature(feature)
@@ -823,6 +817,21 @@ public class TaskService {
                 "total_tasks", feature.getTotalTasks(),
                 "completed_tasks", feature.getCompletedTasks(),
                 "progress_percentage", feature.getProgressPercentage());
+    }
+
+    /**
+     * 새 태스크의 마일스톤 결정 (updateTask 와 같은 규약).
+     * null(미전달) → 피처의 대표 마일스톤 자동 선택, ""(명시적 미배치) → 마일스톤 없음,
+     * 값 → 그 마일스톤(필요 시 피처 자동 연결).
+     */
+    Milestone resolveCreateMilestone(Board board, Feature feature, String milestoneId) {
+        if (milestoneId == null) {
+            return featurePrimaryMilestone(feature.getId());
+        }
+        if (milestoneId.isEmpty()) {
+            return null;
+        }
+        return resolveAndLinkMilestone(board, feature, milestoneId);
     }
 
     /** 피처의 홈(대표) 마일스톤 — 연결된 마일스톤 중 가장 이른 시작일(동률 시 마일스톤 id). 없으면 null. */

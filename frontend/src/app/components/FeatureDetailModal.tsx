@@ -171,14 +171,20 @@ export function FeatureDetailModal({
       feature ? milestones.filter((m) => (m.features ?? []).some((f) => f.id === feature.id)) : [],
     [feature, milestones],
   );
-  // 기본값: 오늘 날짜가 포함되는 연결 마일스톤, 없으면 null(미배치).
+  // 기본값: 오늘 날짜가 포함되는 연결 마일스톤 → 없으면 시작일이 가장 이른 연결 마일스톤
+  // (BE featurePrimaryMilestone 과 같은 규칙) → 연결이 없으면 null(미배치).
+  // 화면에 보이는 기본값과 실제 저장값이 어긋나지 않게 하기 위함.
   const defaultSubtaskMilestoneId = useMemo(() => {
     const today = getTodayDateString();
     const match = featureMilestones.find(
       (m) =>
         (m.start_date?.slice(0, 10) ?? '') <= today && today <= (m.end_date?.slice(0, 10) ?? ''),
     );
-    return match?.id ?? null;
+    if (match) return match.id;
+    const earliest = [...featureMilestones].sort(
+      (a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? '') || a.id.localeCompare(b.id),
+    )[0];
+    return earliest?.id ?? null;
   }, [featureMilestones]);
 
   useEffect(() => {
@@ -505,7 +511,7 @@ export function FeatureDetailModal({
         open={open}
         onClose={handleClose}
         overlayClose={!hasChanges}
-        className="sm:max-w-xl max-h-[85dvh] flex flex-col overflow-hidden bg-bridge-surface p-0"
+        className="sm:max-w-xl max-h-[85dvh] flex flex-col overflow-hidden modal-panel p-0"
       >
         {/* Feature color accent line */}
         <div

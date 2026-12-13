@@ -5,6 +5,7 @@ import {
   useMemo,
   useEffect,
   useCallback,
+  useRef,
   Dispatch,
   SetStateAction,
   RefObject,
@@ -117,7 +118,7 @@ interface KanbanViewProps {
   onFeatureClick: (feature: Feature) => void;
   onOpenAddFeature: () => void;
   /** 스프린트 좌측 업무 리스트 "+" → 새 피쳐 생성(제목만) 후 상세 모달로 이어짐 */
-  onCreateFeature?: (data: { title: string }) => Promise<Feature | null>;
+  onCreateFeature?: (data: { title: string; milestoneId?: string }) => Promise<Feature | null>;
   onOpenAddBlock: () => void;
   onTaskClick: (task: Task) => void;
   /** 스프린트 좌측 트리에서 체크리스트 행 클릭 → 태스크 모달(+ 해당 항목 하이라이트) */
@@ -229,6 +230,18 @@ export const KanbanView = memo(function KanbanView({
   // 새로 유입된 JIRA 이슈 수 — SprintBoard가 올려 준다. 블록 보드로 넘어가면 갱신이 멈추므로
   // 마지막 값을 유지한다(0으로 지우면 "새 이슈 없음"으로 잘못 읽힌다).
   const [jiraFresh, setJiraFresh] = useState(0);
+
+  // 스프린트 패널 "+"로 방금 만든 피쳐 — 생성 직후 상세 모달을 열 때 features prop은 아직
+  // 리렌더 전이라 새 피쳐가 없다. 생성 결과를 기억해 두고 조회 폴백으로 쓴다.
+  const createdFeatureRef = useRef<Feature | null>(null);
+  const handleSprintCreateFeature = useCallback(
+    async (data: { title: string; milestoneId?: string }) => {
+      const created = (await onCreateFeature?.(data)) ?? null;
+      createdFeatureRef.current = created;
+      return created;
+    },
+    [onCreateFeature],
+  );
   // SprintBoard의 리포트 effect 의존성에 들어가므로 참조가 고정돼야 한다(무한 루프 방지).
   const handleJiraFreshChange = useCallback((fresh: number) => {
     setJiraFresh(fresh);
@@ -648,10 +661,14 @@ export const KanbanView = memo(function KanbanView({
                   onJiraFreshChange={handleJiraFreshChange}
                   onOpenChecklistItem={onOpenChecklistItem}
                   onOpenFeature={(featureId) => {
-                    const feature = features.find((f) => f.id === featureId);
+                    const feature =
+                      features.find((f) => f.id === featureId) ??
+                      (createdFeatureRef.current?.id === featureId
+                        ? createdFeatureRef.current
+                        : undefined);
                     if (feature) onFeatureClick(feature);
                   }}
-                  onCreateFeature={onCreateFeature}
+                  onCreateFeature={onCreateFeature ? handleSprintCreateFeature : undefined}
                   milestoneId={
                     selectedMilestoneId !== 'all' && selectedMilestoneId !== 'none'
                       ? selectedMilestoneId

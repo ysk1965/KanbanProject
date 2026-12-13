@@ -1482,7 +1482,7 @@ function MindMapCanvas({
           <div className="w-[210px] shrink-0 flex flex-col border-r border-foreground/[0.08] bg-bridge-obsidian/60">
             <div className="px-3.5 pt-3 pb-2.5 border-b border-foreground/[0.06]">
               <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
-                {t('mindmap.unplacedFeatures', '미배치 피쳐')}
+                {t('mindmap.unplacedFeatures', '미배치 피처')}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">
                 {t('mindmap.dragToPlace', '캔버스로 드래그해 배치')}
@@ -1495,7 +1495,7 @@ function MindMapCanvas({
                   type="text"
                   value={traySearch}
                   onChange={(e) => setTraySearch(e.target.value)}
-                  placeholder={t('mindmap.searchFeatures', '피쳐 검색')}
+                  placeholder={t('mindmap.searchFeatures', '피처 검색')}
                   className="w-full bg-foreground/[0.04] border border-foreground/10 rounded-lg py-1.5 pl-8 pr-7 text-xs text-foreground placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-bridge-accent/50 transition-all"
                 />
                 {traySearch && (
@@ -1614,10 +1614,10 @@ function MindMapCanvas({
               {visibleUnplaced.length === 0 ? (
                 <div className="text-[11px] text-slate-600 text-center py-6">
                   {unplaced.length === 0
-                    ? t('mindmap.allPlaced', '모든 피쳐가 배치됨')
+                    ? t('mindmap.allPlaced', '모든 피처가 배치됨')
                     : traySearch.trim()
                       ? t('mindmap.noSearchResults', '검색 결과 없음')
-                      : t('mindmap.noFilteredFeatures', '해당 마일스톤의 미배치 피쳐 없음')}
+                      : t('mindmap.noFilteredFeatures', '해당 마일스톤의 미배치 피처 없음')}
                 </div>
               ) : (
                 visibleUnplaced.map((f) => (
@@ -1872,7 +1872,7 @@ function MindMapCanvas({
                 <StickyNote className="w-8 h-8 mx-auto mb-2 opacity-40" />
                 <div className="text-sm">
                   {canEdit
-                    ? t('mindmap.empty', '왼쪽 피쳐를 드래그하거나 메모를 추가해 시작하세요')
+                    ? t('mindmap.empty', '왼쪽 피처를 드래그하거나 메모를 추가해 시작하세요')
                     : t('mindmap.emptyReadOnly', '아직 마인드맵이 없습니다')}
                 </div>
               </div>

@@ -1948,7 +1948,8 @@ export function KanbanBoardPage() {
     try {
       const newTask = await taskService.createTask(boardId, featureId, {
         title: taskTitle,
-        milestone_id: milestoneId,
+        // 사용자가 '미배치'를 골랐으면 ""(명시적 미배치)로 보낸다 — null 은 BE 가 '자동 선택'으로 해석.
+        milestone_id: milestoneId ?? '',
       });
       setTasks([...tasks, newTask]);
       setFeatures(
@@ -2003,10 +2004,59 @@ export function KanbanBoardPage() {
 
       if (!featureId) return;
 
+      // 지금 보고 있는 마일스톤 탭에 만든다 — 'all' 이면 BE 자동 선택(미전달),
+      // 'none'(미배치 탭)이면 ""(명시적 미배치), 특정 탭이면 그 마일스톤.
+      const tabMid = kanbanSelectedMilestoneId;
+      const milestoneIdForCreate =
+        !tabMid || tabMid === 'all' ? undefined : tabMid === 'none' ? '' : tabMid;
+      const targetMilestone = milestoneIdForCreate
+        ? milestones.find((m) => m.id === milestoneIdForCreate)
+        : undefined;
+      // 기존 피처가 다른 마일스톤에만 연결돼 있었다면, BE 가 이 마일스톤에도 자동 연결한다 → 알려준다.
+      const linksNewMilestone =
+        !!targetMilestone &&
+        !data.newFeatureTitle &&
+        !(targetMilestone.features ?? []).some((f) => f.id === featureId) &&
+        (featureMilestonesMap[featureId]?.length ?? 0) > 0;
+
       // Task 생성
       const newTask = await taskService.createTask(boardId, featureId, {
         title: data.taskTitle,
+        ...(milestoneIdForCreate !== undefined ? { milestone_id: milestoneIdForCreate } : {}),
       });
+
+      if (targetMilestone && !(targetMilestone.features ?? []).some((f) => f.id === featureId)) {
+        const feat = features.find((f) => f.id === featureId);
+        setMilestones((prev) =>
+          prev.map((m) =>
+            m.id === targetMilestone.id
+              ? {
+                  ...m,
+                  features: [
+                    ...(m.features ?? []),
+                    {
+                      id: featureId!,
+                      title: feat?.title ?? data.newFeatureTitle ?? '',
+                      color: feat?.color ?? '',
+                      total_tasks: 1,
+                      completed_tasks: 0,
+                      progress_percentage: 0,
+                      is_primary: false,
+                    },
+                  ],
+                }
+              : m,
+          ),
+        );
+      }
+      if (linksNewMilestone) {
+        toast.info(
+          t('quickAdd.linkedToMilestone', '"{{feature}}" 피처를 "{{milestone}}"에도 연결했어요', {
+            feature: features.find((f) => f.id === featureId)?.title ?? '',
+            milestone: targetMilestone!.title,
+          }),
+        );
+      }
 
       // TASK 블록이 아닌 다른 블록에서 추가한 경우 → 해당 블록으로 이동
       const taskBlock = blocks.find((b) => b.fixed_type === 'TASK');
@@ -2284,18 +2334,22 @@ export function KanbanBoardPage() {
           end_date: data.end_date,
         });
 
-        const currentFeatureIds = new Set(selectedMilestone.features?.map((f) => f.id) || []);
-        const newFeatureIds = new Set(data.feature_ids || []);
+        // feature_ids 를 보낸 경우에만 피처 연결을 맞춘다.
+        // (제목·기간만 고칠 때 빠진 값을 "전부 해제"로 읽으면 연결이 다 날아간다)
+        if (data.feature_ids !== undefined) {
+          const currentFeatureIds = new Set(selectedMilestone.features?.map((f) => f.id) || []);
+          const newFeatureIds = new Set(data.feature_ids);
 
-        const featuresToRemove = [...currentFeatureIds].filter((id) => !newFeatureIds.has(id));
-        const featuresToAdd = [...newFeatureIds].filter((id) => !currentFeatureIds.has(id));
+          const featuresToRemove = [...currentFeatureIds].filter((id) => !newFeatureIds.has(id));
+          const featuresToAdd = [...newFeatureIds].filter((id) => !currentFeatureIds.has(id));
 
-        for (const featureId of featuresToRemove) {
-          await milestoneService.removeFeature(boardId, selectedMilestone.id, featureId);
-        }
+          for (const featureId of featuresToRemove) {
+            await milestoneService.removeFeature(boardId, selectedMilestone.id, featureId);
+          }
 
-        if (featuresToAdd.length > 0) {
-          await milestoneService.addFeatures(boardId, selectedMilestone.id, featuresToAdd);
+          if (featuresToAdd.length > 0) {
+            await milestoneService.addFeatures(boardId, selectedMilestone.id, featuresToAdd);
+          }
         }
 
         const refreshedMilestone = await milestoneService.getMilestone(

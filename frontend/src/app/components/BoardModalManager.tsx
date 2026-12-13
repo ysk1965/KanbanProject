@@ -624,7 +624,12 @@ export function BoardModalManager(props: BoardModalManagerProps) {
         onDelete={props.onDeleteMilestone}
         onSelectMilestone={props.onSelectMilestone}
         onOpenFeature={props.onOpenFeature}
+        onOpenTask={
+          props.onOpenChecklistItem ? (taskId) => props.onOpenChecklistItem!(taskId) : undefined
+        }
         onOpenConsole={(milestoneId) => setConsoleMilestoneId(milestoneId)}
+        boardId={props.boardId}
+        canEdit={props.canEdit}
       />
 
       {/* 마일스톤 관리 모달 → 콘솔 (닫으면 선택 마일스톤 상세를 다시 받아 KPI 갱신) */}
