@@ -397,8 +397,8 @@ function OrgDetailPageContent() {
             onClick={() => setActiveTab(group.defaultTab)}
             className={`flex items-center gap-1.5 px-3 md:px-4 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
               isActive
-                ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
-                : 'text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
+                ? 'nav-pill-active'
+                : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
             }`}
           >
             <Icon size={14} />

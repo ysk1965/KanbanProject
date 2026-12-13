@@ -40,8 +40,8 @@ export const MilestoneTabBar = memo(function MilestoneTabBar({
           onClick={() => onSelect('all')}
           className={`px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
             selectedMilestoneId === 'all'
-              ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
-              : 'text-zinc-400 hover:text-foreground hover:bg-bridge-surface-hover'
+              ? 'chip-active'
+              : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
           }`}
         >
           {t('common.all')}
@@ -51,8 +51,8 @@ export const MilestoneTabBar = memo(function MilestoneTabBar({
             onClick={() => onSelect('none')}
             className={`px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
               selectedMilestoneId === 'none'
-                ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
-                : 'text-zinc-400 hover:text-foreground hover:bg-bridge-surface-hover'
+                ? 'chip-active'
+                : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
             }`}
           >
             {t('kanban.unassigned', '미지정')}
@@ -68,8 +68,8 @@ export const MilestoneTabBar = memo(function MilestoneTabBar({
               onClick={() => onSelect(milestone.id)}
               className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
                 selectedMilestoneId === milestone.id
-                  ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
-                  : 'text-zinc-400 hover:text-foreground hover:bg-bridge-surface-hover'
+                  ? 'chip-active'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
               }`}
             >
               <span

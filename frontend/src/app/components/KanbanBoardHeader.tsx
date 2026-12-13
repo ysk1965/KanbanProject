@@ -377,8 +377,8 @@ export function KanbanBoardHeader({
               }}
               className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-4 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
                 BOARD_SUB_MODES.includes(viewMode)
-                  ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
-                  : 'text-zinc-400 hover:text-foreground hover:bg-bridge-surface-hover'
+                  ? 'nav-pill-active'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
               }`}
             >
               <LayoutGrid size={14} />
@@ -391,8 +391,8 @@ export function KanbanBoardHeader({
               }}
               className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-4 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
                 viewMode === 'schedule'
-                  ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
-                  : 'text-zinc-400 hover:text-foreground hover:bg-bridge-surface-hover'
+                  ? 'nav-pill-active'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
               }`}
             >
               <Calendar size={14} />
@@ -403,8 +403,8 @@ export function KanbanBoardHeader({
               onClick={() => onViewModeChange('meeting')}
               className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-4 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
                 viewMode === 'meeting'
-                  ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
-                  : 'text-zinc-400 hover:text-foreground hover:bg-bridge-surface-hover'
+                  ? 'nav-pill-active'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
               }`}
             >
               <Users size={14} />
@@ -415,8 +415,8 @@ export function KanbanBoardHeader({
               onClick={() => onViewModeChange('library')}
               className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-4 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
                 viewMode === 'library'
-                  ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
-                  : 'text-zinc-400 hover:text-foreground hover:bg-bridge-surface-hover'
+                  ? 'nav-pill-active'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
               }`}
             >
               <FolderOpen size={14} />
@@ -427,8 +427,8 @@ export function KanbanBoardHeader({
               onClick={() => onViewModeChange('report')}
               className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-4 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
                 viewMode === 'report' || viewMode === 'ld_upscale' || viewMode === 'ld_gen'
-                  ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
-                  : 'text-zinc-400 hover:text-foreground hover:bg-bridge-surface-hover'
+                  ? 'nav-pill-active'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
               }`}
             >
               <Wrench size={14} />
@@ -453,10 +453,10 @@ export function KanbanBoardHeader({
                 }}
                 className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-4 py-1.5 rounded-lg text-xs font-medium transition-all relative whitespace-nowrap ${
                   viewMode === 'statistics' || viewMode === 'ai_report'
-                    ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
+                    ? 'nav-pill-active'
                     : !canAccessStatistics
                       ? 'text-zinc-600 cursor-not-allowed opacity-50'
-                      : 'text-zinc-400 hover:text-foreground hover:bg-bridge-surface-hover'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
                 }`}
               >
                 <BarChart3 size={14} />

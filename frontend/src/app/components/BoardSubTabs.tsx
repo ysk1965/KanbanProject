@@ -126,8 +126,8 @@ export function BoardSubTabs({
                 onClick={() => onViewModeChange(mode)}
                 className={
                   isActive
-                    ? 'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold bg-foreground/10 text-foreground transition-colors'
-                    : 'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs text-slate-400 hover:text-foreground hover:bg-foreground/5 transition-colors'
+                    ? 'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold seg-active text-foreground transition-colors'
+                    : 'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-foreground/5 transition-colors'
                 }
               >
                 <Icon size={14} aria-hidden="true" />

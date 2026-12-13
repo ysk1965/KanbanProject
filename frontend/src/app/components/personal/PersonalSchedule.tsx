@@ -1353,7 +1353,7 @@ export const PersonalSchedule = forwardRef<TabSwipeHandle>(function PersonalSche
               onClick={handleToday}
               className={`px-2 md:px-3 py-1 md:py-1.5 text-xs md:text-xs font-bold rounded-lg transition-colors ${
                 isTodayInView
-                  ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white'
+                  ? 'chip-active chip-flat'
                   : 'text-bridge-secondary border border-bridge-secondary/30 hover:bg-bridge-secondary/10'
               }`}
             >

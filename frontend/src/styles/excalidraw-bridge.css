@@ -55,8 +55,8 @@
    Light Mode
    ============================================ */
 .excalidraw-bridge-container .excalidraw:not(.theme--dark) {
-  --default-bg-color: var(--bridge-dark, #fffcf8);
-  --island-bg-color: var(--bridge-obsidian, #efe6d8);
+  --default-bg-color: var(--bridge-dark, #fbfbf9);
+  --island-bg-color: var(--bridge-obsidian, #ffffff);
 
   /* Primary — Bridge Accent */
   --color-primary: var(--bridge-accent, #6366f1);
@@ -65,23 +65,23 @@
   --color-primary-hover: #5753d0;
 
   /* Surface */
-  --color-surface-high: #f0e9e0;
-  --color-surface-mid: #f5f1ed;
-  --color-surface-low: var(--bridge-obsidian, #efe6d8);
-  --color-surface-lowest: var(--bridge-dark, #fffcf8);
-  --color-on-surface: #3d2e1f;
+  --color-surface-high: #efefeb;
+  --color-surface-mid: #f3f3f0;
+  --color-surface-low: var(--bridge-obsidian, #ffffff);
+  --color-surface-lowest: var(--bridge-dark, #fbfbf9);
+  --color-on-surface: #1f2330;
 
   /* Text */
-  --text-primary-color: #3d2e1f;
-  --popup-text-color: #3d2e1f;
+  --text-primary-color: #1f2330;
+  --popup-text-color: #1f2330;
 
   /* Border */
-  --color-border-outline: var(--bridge-border, #e4dfda);
-  --color-border-outline-variant: var(--bridge-border, #e4dfda);
+  --color-border-outline: var(--bridge-border, #e7e6e1);
+  --color-border-outline-variant: var(--bridge-border, #e7e6e1);
 
   /* Input */
-  --input-bg-color: var(--bridge-dark, #fffcf8);
-  --input-border-color: var(--bridge-border, #e4dfda);
+  --input-bg-color: var(--bridge-dark, #fbfbf9);
+  --input-border-color: var(--bridge-border, #e7e6e1);
 
   /* Scrollbar */
   --scrollbar-thumb: rgba(0, 0, 0, 0.1);

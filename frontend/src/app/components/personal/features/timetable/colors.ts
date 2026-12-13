@@ -26,7 +26,7 @@ export const TIMETABLE_EDITOR_COLORS_DARK: Record<TimetableNamedColor, string> =
   blue: '#5aa8ff',
 };
 
-/** 편집 화면 · 라이트 테마 (크림 배경 #fffcf8 위에서 읽히도록 조금 진하게) */
+/** 편집 화면 · 라이트 테마 (크림 배경 #fbfbf9 위에서 읽히도록 조금 진하게) */
 export const TIMETABLE_EDITOR_COLORS_LIGHT: Record<TimetableNamedColor, string> = {
   red: '#d92637',
   orange: '#d9700f',

@@ -290,8 +290,8 @@ export function PersonalBoardPage() {
                 onClick={() => changeTab(tab.key)}
                 className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-4 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap ${
                   activeTab === tab.key
-                    ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white shadow-lg shadow-bridge-secondary/20'
-                    : 'text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
+                    ? 'nav-pill-active'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-foreground hover:bg-bridge-surface-hover'
                 }`}
               >
                 <tab.icon size={14} />

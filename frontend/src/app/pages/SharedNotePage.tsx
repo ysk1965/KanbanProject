@@ -292,7 +292,7 @@ export function SharedNotePage() {
                           appState: {
                             viewBackgroundColor:
                               parsed.appState?.viewBackgroundColor ||
-                              (isDark ? '#151B28' : '#efe6d8'),
+                              (isDark ? '#151B28' : '#ffffff'),
                           },
                           files: parsed.files || {},
                         };

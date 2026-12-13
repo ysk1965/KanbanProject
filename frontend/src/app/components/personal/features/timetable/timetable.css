@@ -27,12 +27,12 @@
   --tt-yellow: #b58900;
   --tt-green: #178a4a;
   --tt-blue: #2465d8;
-  --tt-line: rgba(61, 46, 31, 0.14);
-  --tt-line-strong: rgba(61, 46, 31, 0.24);
+  --tt-line: rgba(31, 35, 48, 0.14);
+  --tt-line-strong: rgba(31, 35, 48, 0.24);
   --tt-accent-soft: rgba(99, 102, 241, 0.12);
   --tt-merged-bg: rgba(99, 102, 241, 0.06);
-  --tt-th-bg: rgba(61, 46, 31, 0.06);
-  --tt-ctl-bg: rgba(61, 46, 31, 0.12);
+  --tt-th-bg: rgba(31, 35, 48, 0.06);
+  --tt-ctl-bg: rgba(31, 35, 48, 0.12);
 }
 
 /* ── 표 ── */

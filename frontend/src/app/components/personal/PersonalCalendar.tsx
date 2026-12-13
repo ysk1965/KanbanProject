@@ -685,7 +685,7 @@ export const PersonalCalendar = forwardRef<TabSwipeHandle>(function PersonalCale
             onClick={goToToday}
             className={`px-2.5 py-1 text-xs font-bold rounded-md transition-colors ${
               isTodayMonth
-                ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white'
+                ? 'chip-active chip-flat'
                 : 'text-bridge-secondary border border-bridge-secondary/30 hover:bg-bridge-secondary/10'
             }`}
           >

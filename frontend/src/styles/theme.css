@@ -126,34 +126,34 @@
 /* Light Mode Theme */
 .light {
   color-scheme: light;
-  /* Bridge Light Theme Colors */
-  --bridge-dark: #fffcf8;
-  --bridge-obsidian: #efe6d8;
+  /* Bridge Light Theme Colors — Porcelain (2026-12): 웜 화이트 바탕 + 남색 잉크(다크 #191f2d 계열) */
+  --bridge-dark: #fbfbf9;
+  --bridge-obsidian: #ffffff;
   --bridge-accent: #6366f1;
-  --bridge-secondary: #14b8a6;
+  --bridge-secondary: #0d9488;
 
   /* Bridge Surface Scale */
-  --bridge-surface: #efe3d2;
+  --bridge-surface: #f0f0ec;
   --bridge-surface-hover: #ffffff;
-  --bridge-border: #e4dfda;
+  --bridge-border: #e7e6e1;
 
   /* Surface Elevation Scale */
-  --surface-base: #fffcf8;
-  --surface-raised: #f8f2eb;
+  --surface-base: #fbfbf9;
+  --surface-raised: #f7f7f4;
   --surface-overlay: #ffffff;
-  --surface-hover: #f0e9e0;
+  --surface-hover: #efefeb;
 
   /* Sprint Board Elevation Ladder (Light)
-     라이트 모드는 반대로 떠오를수록 밝아진다(크림 floor → 화이트 card). */
-  --sprint-bg: #f1ebe1;
-  --sprint-rail: #f8f3ec;
-  --sprint-col: #fffcf8;
+     라이트 모드는 반대로 떠오를수록 밝아진다(포슬린 floor → 화이트 card). */
+  --sprint-bg: #f3f3f0;
+  --sprint-rail: #f7f7f4;
+  --sprint-col: #fbfbf9;
   --sprint-card: #ffffff;
-  --sprint-card-hover: #fbf7f0;
-  --sprint-border: rgba(60, 50, 40, 0.12);
-  --sprint-border-hover: rgba(60, 50, 40, 0.22);
-  --sprint-dock-ground: rgba(61, 46, 31, 0.05);
-  --sprint-dock-edge: rgba(61, 46, 31, 0.1);
+  --sprint-card-hover: #f8f8f6;
+  --sprint-border: rgba(31, 35, 48, 0.12);
+  --sprint-border-hover: rgba(31, 35, 48, 0.22);
+  --sprint-dock-ground: rgba(31, 35, 48, 0.05);
+  --sprint-dock-edge: rgba(31, 35, 48, 0.1);
 
   /* Border Scale */
   --border-subtle: rgba(0, 0, 0, 0.05);
@@ -169,27 +169,27 @@
   --shadow-glow-accent: 0 0 20px rgba(99, 102, 241, 0.12);
 
   /* shadcn/ui Light Colors */
-  --background: #fffdf9;
-  --foreground: #3d2e1f;
-  --card: #fffdf9;
-  --card-foreground: #3d2e1f;
-  --popover: #fffdf9;
-  --popover-foreground: #3d2e1f;
+  --background: #fbfbf9;
+  --foreground: #1f2330;
+  --card: #fbfbf9;
+  --card-foreground: #1f2330;
+  --popover: #fbfbf9;
+  --popover-foreground: #1f2330;
   --primary: #6366f1;
   --primary-foreground: #ffffff;
-  --secondary: #ede8e2;
-  --secondary-foreground: #3d2e1f;
-  --muted: #ede8e2;
-  --muted-foreground: #8c7b6b;
-  --accent: #ede8e2;
-  --accent-foreground: #3d2e1f;
+  --secondary: #f0f0ec;
+  --secondary-foreground: #1f2330;
+  --muted: #f0f0ec;
+  --muted-foreground: #6b7080;
+  --accent: #f0f0ec;
+  --accent-foreground: #1f2330;
   --destructive: #ef4444;
   --destructive-foreground: #ffffff;
-  --border: #e4dfda;
-  --input: #e4dfda;
-  --ring: #d4b483;
-  --input-background: #f5f1ed;
-  --switch-background: #d4ccc4;
+  --border: #e7e6e1;
+  --input: #e7e6e1;
+  --ring: #a5a6f6;
+  --input-background: #ffffff;
+  --switch-background: #d4d5db;
 }
 
 @theme inline {
@@ -390,6 +390,56 @@
   background: rgba(21, 27, 40, 0.8);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
+}
+
+/* Active States (theme-aware)
+   - nav-pill-active: 트랙(세그먼트) 안의 선택 항목. 다크=틸→인디고 그라데이션, 라이트=흰 칩 + 인디고 글자
+   - chip-active: 트랙 없이 놓인 선택 칩. 다크=그라데이션, 라이트=인디고 단색
+   - seg-active: 서브 탭 선택. 다크=foreground/10, 라이트=흰 칩 + 얕은 그림자 */
+.nav-pill-active,
+.chip-active {
+  background-image: linear-gradient(to right, var(--bridge-secondary), var(--bridge-accent));
+  color: #ffffff;
+  box-shadow:
+    0 10px 15px -3px rgba(45, 212, 191, 0.2),
+    0 4px 6px -4px rgba(45, 212, 191, 0.2);
+}
+.light .nav-pill-active {
+  background-image: none;
+  background-color: #ffffff;
+  color: #4f46e5;
+  font-weight: 700;
+  box-shadow:
+    0 1px 2px rgba(31, 35, 48, 0.1),
+    0 0 0 1px rgba(31, 35, 48, 0.05);
+}
+.light .chip-active {
+  background-image: none;
+  /* #6366f1 위 흰 글자는 4.47:1 로 AA 경계 → 라이트에서만 한 단 진하게(6.29:1) */
+  background-color: #4f46e5;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.25);
+}
+/* chip-flat: 원래 그림자 없던 칩(오늘 버튼 등) — 다크에서 그림자가 새로 생기지 않게 */
+.dark .chip-active.chip-flat {
+  box-shadow: none;
+}
+
+/* modal-panel: 큰 상세 모달 배경. 다크=surface(기존 유지), 라이트=obsidian(흰색, 본문보다 떠 보이게) */
+.modal-panel {
+  background-color: var(--bridge-surface);
+}
+.light .modal-panel {
+  background-color: var(--bridge-obsidian);
+}
+.seg-active {
+  background-color: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+.light .seg-active {
+  background-color: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(31, 35, 48, 0.1),
+    0 0 0 1px rgba(31, 35, 48, 0.05);
 }
 
 .light .glass {

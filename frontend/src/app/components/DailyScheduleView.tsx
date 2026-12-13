@@ -1614,7 +1614,7 @@ export function DailyScheduleView({
             onClick={handleToday}
             className={`${
               (viewMode === 'day' ? isToday : isTodayInWeek)
-                ? 'bg-gradient-to-r from-bridge-secondary to-bridge-accent text-white'
+                ? 'chip-active chip-flat'
                 : 'border-bridge-border text-muted-foreground hover:bg-foreground/5 hover:text-foreground'
             } ${embedded ? 'ml-auto h-6 px-2.5 text-xs' : ''}`}
           >

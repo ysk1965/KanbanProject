@@ -1644,7 +1644,7 @@ export function TaskDetailModal({
         open={open}
         onClose={handleClose}
         overlayClose={true}
-        className="sm:max-w-[640px] md:max-w-[900px] lg:max-w-[1100px] xl:max-w-[1280px] 2xl:max-w-[1400px] max-h-[calc(var(--visual-viewport-height,100vh)*0.85)] flex flex-col overflow-hidden bg-bridge-surface p-0"
+        className="sm:max-w-[640px] md:max-w-[900px] lg:max-w-[1100px] xl:max-w-[1280px] 2xl:max-w-[1400px] max-h-[calc(var(--visual-viewport-height,100vh)*0.85)] flex flex-col overflow-hidden modal-panel p-0"
       >
         {/* Feature color accent line */}
         <div
