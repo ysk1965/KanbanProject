@@ -29,17 +29,26 @@ public final class ReleaseDto {
         }
     }
 
-    public record RepoBranchStatus(String repo, boolean exists) {}
+    /**
+     * @param ref 찾은 브랜치·태그 이름(예: version/1.01.02, 1.01.02/6). 못 찾으면 null
+     * @param kind BRANCH / TAG. 못 찾으면 null
+     */
+    public record RepoBranchStatus(String repo, boolean exists, String ref, String kind) {}
 
-    /** 버전 입력 팝오버의 실시간 확인 — 연결된 저장소마다 브랜치가 있는지. */
+    /** 버전 입력 팝오버의 실시간 확인 — 연결된 저장소마다 그 버전의 브랜치·태그가 있는지. */
     public record BranchStatus(boolean connected, String branch, List<RepoBranchStatus> repos) {}
 
-    /** 저장소 하나에서 어떻게 비교했는지. base가 null이면 앞 버전 브랜치를 못 찾아 기간으로 모은 것. */
+    /**
+     * 저장소 하나에서 어떻게 비교했는지. base가 null이면 앞 버전 브랜치·태그를 못 찾아 기간으로 모은 것.
+     * headKind/baseKind 는 BRANCH·TAG, headExists=false 면 headKind 는 null(작업 브랜치 기준).
+     */
     public record RepoRange(
             String repo,
             String head,
             String base,
             boolean headExists,
+            String headKind,
+            String baseKind,
             String compareUrl,
             int commitCount,
             boolean truncated,
@@ -73,7 +82,7 @@ public final class ReleaseDto {
     /**
      * 버전 하나의 변경 내역.
      *
-     * @param status BRANCH(브랜치 있음 — 확정), PLANNED(아직 브랜치 없음 — develop 기준 미리보기),
+     * @param status BRANCH(브랜치·태그 있음 — 확정), PLANNED(아직 브랜치·태그 없음 — develop 기준 미리보기),
      *               NOT_CONNECTED(GitHub 미연결)
      */
     public record Changes(

@@ -7,6 +7,7 @@ import {
   MilestoneVersion,
   MilestoneVersionInput,
   ReleaseBranchStatus,
+  ReleaseRefKind,
   compareVersions,
   releaseAPI,
   suggestNextVersions,
@@ -33,10 +34,31 @@ function stateOf(s: ReleaseBranchStatus | null): BranchState {
   return s.repos.some((r) => r.exists) ? 'found' : 'missing';
 }
 
-function useBranchState(boardId: string, branch: string, delay = 0) {
-  const [state, setState] = useState<{ branch: string; value: BranchState }>({
+/** 찾은 브랜치·태그 (저장소가 여럿이면 첫 번째) */
+interface FoundRef {
+  ref: string;
+  kind: ReleaseRefKind;
+}
+
+function foundOf(s: ReleaseBranchStatus | null): FoundRef | null {
+  const hit = s?.repos.find((r) => r.exists && r.ref);
+  return hit?.ref ? { ref: hit.ref, kind: hit.kind ?? 'BRANCH' } : null;
+}
+
+/** 버전 번호(또는 직접 적은 이름)의 브랜치·태그를 찾는다. 「1.01.02」는 version/1.01.02 브랜치나 1.01.02/6 태그로도 잡힌다. */
+function useBranchState(
+  boardId: string,
+  branch: string,
+  delay = 0,
+): { state: BranchState; found: FoundRef | null } {
+  const [state, setState] = useState<{
+    branch: string;
+    value: BranchState;
+    found: FoundRef | null;
+  }>({
     branch: '',
     value: 'unknown',
+    found: null,
   });
   useEffect(() => {
     const name = branch.trim();
@@ -44,7 +66,7 @@ function useBranchState(boardId: string, branch: string, delay = 0) {
     let alive = true;
     const timer = window.setTimeout(() => {
       fetchBranchStatus(boardId, name).then((s) => {
-        if (alive) setState({ branch: name, value: stateOf(s) });
+        if (alive) setState({ branch: name, value: stateOf(s), found: foundOf(s) });
       });
     }, delay);
     return () => {
@@ -52,8 +74,10 @@ function useBranchState(boardId: string, branch: string, delay = 0) {
       window.clearTimeout(timer);
     };
   }, [boardId, branch, delay]);
-  if (!branch.trim()) return 'unknown';
-  return state.branch === branch.trim() ? state.value : 'checking';
+  if (!branch.trim()) return { state: 'unknown', found: null };
+  return state.branch === branch.trim()
+    ? { state: state.value, found: state.found }
+    : { state: 'checking', found: null };
 }
 
 function StatusDot({ state }: { state: BranchState }) {
@@ -90,7 +114,7 @@ function DraftRowEditor({
   onRemove: () => void;
 }) {
   const effective = row.branch.trim() || row.version.trim();
-  const state = useBranchState(boardId, effective, 400);
+  const { state, found } = useBranchState(boardId, effective, 400);
 
   return (
     <div className="rounded-xl border border-foreground/[0.08] bg-foreground/[0.03] p-3">
@@ -136,12 +160,13 @@ function DraftRowEditor({
             <GitBranch className="mt-0.5 h-3 w-3 shrink-0" />
           )}
           <span className="min-w-0">
-            <b className="font-mono font-medium">{effective}</b>{' '}
-            {state === 'found' && '브랜치를 찾았어요'}
-            {state === 'missing' && '브랜치는 아직 없어요 · 생기면 자동으로 연결돼요'}
+            <b className="font-mono font-medium">{found?.ref ?? effective}</b>{' '}
+            {state === 'found' &&
+              (found?.kind === 'TAG' ? '빌드 태그를 찾았어요' : '브랜치를 찾았어요')}
+            {state === 'missing' && '브랜치·태그는 아직 없어요 · 생기면 자동으로 연결돼요'}
             {state === 'not-connected' && '· GitHub 저장소가 연결되지 않았어요'}
             {state === 'checking' && '확인 중…'}
-            {state === 'unknown' && '· 브랜치를 확인하지 못했어요'}
+            {state === 'unknown' && '· 브랜치·태그를 확인하지 못했어요'}
           </span>
         </div>
       )}
@@ -169,7 +194,8 @@ function DraftRowEditor({
             className="h-9 w-full rounded-xl border border-foreground/10 bg-foreground/[0.03] px-3 font-mono text-xs text-foreground placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-bridge-accent/50"
           />
           <p className="mt-1 text-xs text-slate-500">
-            브랜치 이름이 버전과 다를 때만 적어요 (예: release-1.0.9)
+            version/1.01.02 브랜치나 1.01.02/6 태그는 자동으로 찾아요. 이름이 전혀 다를 때만 적어요
+            (예: release-1.0.9)
           </p>
         </div>
       )}
@@ -206,7 +232,7 @@ export function MilestoneVersionChip({
 
   const main = versions[0];
   const mainBranch = main ? main.branch || main.version : '';
-  const mainState = useBranchState(boardId, mainBranch);
+  const { state: mainState, found: mainFound } = useBranchState(boardId, mainBranch);
 
   // 다음 번호 추천 — 다른 마일스톤에 붙은 가장 큰 버전 기준
   const suggestions = useMemo(() => {
@@ -260,8 +286,8 @@ export function MilestoneVersionChip({
           title={
             main
               ? mainState === 'found'
-                ? `${mainBranch} 브랜치 연결됨`
-                : `${mainBranch} 브랜치는 아직 없음`
+                ? `${mainFound?.ref ?? mainBranch} ${mainFound?.kind === 'TAG' ? '태그' : '브랜치'} 연결됨`
+                : `${mainBranch} 브랜치·태그는 아직 없음`
               : '이 마일스톤의 출시 버전을 적어요'
           }
           className={

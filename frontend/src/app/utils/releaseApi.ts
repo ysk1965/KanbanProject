@@ -20,10 +20,13 @@ export interface MilestoneVersionInput {
   branch?: string | null;
 }
 
+export type ReleaseRefKind = 'BRANCH' | 'TAG';
+
 export interface ReleaseBranchStatus {
   connected: boolean;
   branch: string;
-  repos: { repo: string; exists: boolean }[];
+  /** ref = 찾은 브랜치·태그 이름(version/1.01.02, 1.01.02/6 등), kind = BRANCH·TAG */
+  repos: { repo: string; exists: boolean; ref?: string | null; kind?: ReleaseRefKind | null }[];
 }
 
 export type ReleaseCommitType = 'feat' | 'fix' | 'style' | 'perf' | 'infra' | 'etc' | 'change';
@@ -51,9 +54,11 @@ export interface ReleaseCommit {
 export interface ReleaseRepoRange {
   repo: string;
   head: string;
-  /** 앞 버전 브랜치. 없으면 마일스톤 시작일 이후 커밋으로 대신함 */
+  /** 앞 버전 브랜치·태그. 없으면 마일스톤 시작일 이후 커밋으로 대신함 */
   base?: string | null;
   head_exists: boolean;
+  head_kind?: ReleaseRefKind | null;
+  base_kind?: ReleaseRefKind | null;
   compare_url?: string | null;
   commit_count: number;
   truncated: boolean;
@@ -71,7 +76,7 @@ export interface ReleaseFeatureStat {
 
 export interface ReleaseChanges {
   version: MilestoneVersion;
-  /** BRANCH = 브랜치 있음(확정) · PLANNED = 브랜치 없음(develop 기준 미리보기) · NOT_CONNECTED = GitHub 미연결 */
+  /** BRANCH = 브랜치·태그 있음(확정) · PLANNED = 브랜치·태그 없음(develop 기준 미리보기) · NOT_CONNECTED = GitHub 미연결 */
   status: 'BRANCH' | 'PLANNED' | 'NOT_CONNECTED';
   repos: ReleaseRepoRange[];
   commits: ReleaseCommit[];

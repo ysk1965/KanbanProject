@@ -261,7 +261,7 @@ export function ReleaseNotesView({
         )}
         {status === 'BRANCH' && (
           <span className="rounded-full bg-teal-500/15 px-2 py-0.5 text-xs font-bold text-teal-600 dark:text-teal-400">
-            브랜치 있음
+            {changes?.repos.some((r) => r.head_kind === 'BRANCH') ? '브랜치 있음' : '출시됨'}
           </span>
         )}
         {status === 'PLANNED' && (
@@ -316,8 +316,9 @@ export function ReleaseNotesView({
                   <b className="font-mono font-medium text-slate-400">
                     {r.base ? `${r.base} … ${r.head}` : r.head}
                   </b>
-                  {!r.base && <span>· 앞 버전 브랜치가 없어 마일스톤 시작일 이후 커밋</span>}
-                  {!r.head_exists && <span>· 버전 브랜치가 아직 없어 작업 브랜치 기준</span>}
+                  {r.head_kind === 'TAG' && <span>· 빌드 태그 기준</span>}
+                  {!r.base && <span>· 앞 버전 브랜치·태그가 없어 마일스톤 시작일 이후 커밋</span>}
+                  {!r.head_exists && <span>· 버전 브랜치·태그가 아직 없어 작업 브랜치 기준</span>}
                   {r.truncated && <span>· 일부만 표시</span>}
                 </>
               )}

@@ -169,6 +169,35 @@ public class GithubApiClient {
         return branches;
     }
 
+    /** 저장소의 태그 이름 — 브랜치 없이 빌드 태그(예: 1.01.02/6)로만 출시하는 저장소의 버전을 찾을 때 쓴다. */
+    public List<String> listTags(String installationId, String repoFullName) {
+        String token = tokenService.getInstallationToken(installationId);
+        List<String> tags = new ArrayList<>();
+
+        for (int page = 1; page <= 10; page++) {
+            String url = UriComponentsBuilder.fromUriString(
+                            properties.getApiBaseUrl() + "/repos/" + repoFullName + "/tags")
+                    .queryParam("per_page", PAGE_SIZE)
+                    .queryParam("page", page)
+                    .toUriString();
+
+            JsonNode body = get(url, token);
+            if (!body.isArray() || body.isEmpty()) {
+                break;
+            }
+            for (JsonNode node : body) {
+                String name = node.path("name").asText(null);
+                if (name != null) {
+                    tags.add(name);
+                }
+            }
+            if (body.size() < PAGE_SIZE) {
+                break;
+            }
+        }
+        return tags;
+    }
+
     /** 저장소 기본 브랜치 이름 — 비교의 head를 정할 때 보드 설정에 브랜치가 비어 있으면 쓴다. */
     public String getDefaultBranch(String installationId, String repoFullName) {
         String token = tokenService.getInstallationToken(installationId);

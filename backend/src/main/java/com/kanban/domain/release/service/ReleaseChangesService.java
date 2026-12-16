@@ -15,6 +15,8 @@ import com.kanban.domain.release.support.CommitTaskLinker;
 import com.kanban.domain.release.support.CommitTaskLinker.Link;
 import com.kanban.domain.release.support.CommitTaskLinker.TaskInfo;
 import com.kanban.domain.release.support.VersionOrder;
+import com.kanban.domain.release.support.VersionRefs;
+import com.kanban.domain.release.support.VersionRefs.Ref;
 import com.kanban.global.exception.BusinessException;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -28,7 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,10 +41,10 @@ import org.springframework.web.client.RestClientException;
  * 버전 하나에 들어간 커밋을 git에서 계산한다.
  *
  * <ul>
- *   <li>브랜치가 있으면: 앞 버전 브랜치 → 이 버전 브랜치 비교(head에만 있는 커밋). 확정.</li>
- *   <li>브랜치가 없으면(예정): 앞 버전 브랜치 → 작업 브랜치(develop 등) 비교 중
+ *   <li>버전 ref(브랜치 또는 빌드 태그, {@link VersionRefs})가 있으면: 앞 버전 ref → 이 버전 ref 비교. 확정.</li>
+ *   <li>없으면(예정): 앞 버전 ref → 작업 브랜치(develop 등) 비교 중
  *       <b>이 마일스톤 태스크에 연결된 커밋만</b>. 미리보기.</li>
- *   <li>앞 버전 브랜치를 못 찾으면 마일스톤 시작일 이후 커밋으로 대신한다.</li>
+ *   <li>앞 버전 ref를 못 찾으면 마일스톤 시작일 이후 커밋으로 대신한다.</li>
  * </ul>
  *
  * <p>트랜잭션을 걸지 않는다 — DB 값은 {@link ReleaseSnapshotResolver}가 먼저 읽어 둔다.
@@ -64,7 +66,7 @@ public class ReleaseChangesService {
     private final ReleaseSnapshotResolver snapshotResolver;
     private final GithubApiClient apiClient;
 
-    /** 버전 입력 팝오버용 — 연결된 저장소마다 그 이름의 브랜치가 있는지. */
+    /** 버전 입력 팝오버용 — 연결된 저장소마다 그 이름(버전 번호 또는 직접 적은 브랜치)의 브랜치·태그가 있는지. */
     public ReleaseDto.BranchStatus branchStatus(String boardId, String userId, String branch) {
         boardPermissionService.checkViewerOrAbove(boardId, userId);
         String name = branch == null ? "" : branch.trim();
@@ -74,16 +76,25 @@ public class ReleaseChangesService {
         }
         List<ReleaseDto.RepoBranchStatus> repos = new ArrayList<>();
         for (RepoTarget t : plan.targets()) {
-            boolean exists;
+            Optional<Ref> ref;
             try {
-                exists = new HashSet<>(apiClient.listBranches(plan.installationId(), t.repoFullName())).contains(name);
+                ref = loadRefs(plan.installationId(), t.repoFullName()).resolve(name);
             } catch (BusinessException | RestClientException e) {
-                log.debug("브랜치 확인 실패 {}: {}", t.repoFullName(), e.getMessage());
-                exists = false;
+                log.debug("브랜치·태그 확인 실패 {}: {}", t.repoFullName(), e.getMessage());
+                ref = Optional.empty();
             }
-            repos.add(new ReleaseDto.RepoBranchStatus(t.repoFullName(), exists));
+            repos.add(new ReleaseDto.RepoBranchStatus(
+                    t.repoFullName(),
+                    ref.isPresent(),
+                    ref.map(Ref::name).orElse(null),
+                    ref.map(r -> r.kind().name()).orElse(null)));
         }
         return new ReleaseDto.BranchStatus(true, name, repos);
+    }
+
+    private VersionRefs loadRefs(String installationId, String repoFullName) {
+        return new VersionRefs(
+                apiClient.listBranches(installationId, repoFullName), apiClient.listTags(installationId, repoFullName));
     }
 
     public ReleaseDto.Changes changes(String boardId, String userId, String versionId) {
@@ -138,11 +149,14 @@ public class ReleaseChangesService {
         String repoName = repo.repoFullName();
         String head = snap.target().effectiveBranch();
         try {
-            Set<String> branches = new HashSet<>(apiClient.listBranches(installationId, repoName));
-            boolean headExists = branches.contains(head);
-            String base = findBase(snap, branches, head);
+            VersionRefs refs = loadRefs(installationId, repoName);
+            Optional<Ref> headFound = refs.resolve(head);
+            boolean headExists = headFound.isPresent();
+            Optional<Ref> baseFound =
+                    findBase(snap, refs, headFound.map(Ref::name).orElse(head));
+            String base = baseFound.map(Ref::name).orElse(null);
             String headRef = headExists
-                    ? head
+                    ? headFound.get().name()
                     : (repo.branch() != null && !repo.branch().isBlank()
                             ? repo.branch()
                             : apiClient.getDefaultBranch(installationId, repoName));
@@ -175,51 +189,55 @@ public class ReleaseChangesService {
                     .toList();
             return new RepoOutcome(
                     new ReleaseDto.RepoRange(
-                            repoName, headRef, base, headExists, compareUrl, kept.size(), truncated, null),
+                            repoName,
+                            headRef,
+                            base,
+                            headExists,
+                            headFound.map(r -> r.kind().name()).orElse(null),
+                            baseFound.map(r -> r.kind().name()).orElse(null),
+                            compareUrl,
+                            kept.size(),
+                            truncated,
+                            null),
                     kept);
         } catch (BusinessException | RestClientException e) {
             log.warn("버전 변경 내역 수집 실패 repo={} head={}: {}", repoName, head, e.getMessage());
             return new RepoOutcome(
-                    new ReleaseDto.RepoRange(repoName, head, null, false, null, 0, false, e.getMessage()), List.of());
+                    new ReleaseDto.RepoRange(repoName, head, null, false, null, null, null, 0, false, e.getMessage()),
+                    List.of());
         }
     }
 
     /**
-     * 앞 버전 브랜치 — 이 버전보다 작은 것 중 가장 큰, 저장소에 실제로 있는 브랜치.
-     * 보드에 등록된 버전과, 같은 모양(앞부분 + 숫자)의 저장소 브랜치 둘 다 후보다.
+     * 앞 버전 — 이 버전보다 작은 것 중 가장 큰 버전의 브랜치·태그. 저장소에서 버전 모양의 브랜치·태그를 모두 보고,
+     * 보드에 등록된 앞 버전이 브랜치를 직접 적어 뒀으면(버전 모양이 아닌 이름 포함) 그것도 후보다.
      */
-    private String findBase(Snapshot snap, Set<String> branches, String head) {
+    private Optional<Ref> findBase(Snapshot snap, VersionRefs refs, String headName) {
         String version = snap.target().version();
         if (VersionOrder.parse(version) == null) {
-            return null;
+            return Optional.empty();
         }
-        String bestBranch = null;
-        String bestVersion = null;
+        Optional<Ref> best = refs.latestBefore(version, headName);
+        String bestVersion = best.map(Ref::version).orElse(null);
 
         for (VersionRef v : snap.boardVersions()) {
-            if (v.id().equals(snap.target().id()) || VersionOrder.parse(v.version()) == null) {
+            if (v.id().equals(snap.target().id())
+                    || v.branch() == null
+                    || v.branch().isBlank()
+                    || VersionOrder.parse(v.version()) == null
+                    || VersionOrder.compare(v.version(), version) >= 0) {
                 continue;
             }
-            if (VersionOrder.compare(v.version(), version) < 0
-                    && branches.contains(v.effectiveBranch())
-                    && (bestVersion == null || VersionOrder.compare(v.version(), bestVersion) > 0)) {
+            if (bestVersion != null && VersionOrder.compare(v.version(), bestVersion) <= 0) {
+                continue;
+            }
+            Optional<Ref> ref = refs.resolve(v.branch());
+            if (ref.isPresent() && !ref.get().name().equals(headName)) {
+                best = ref;
                 bestVersion = v.version();
-                bestBranch = v.effectiveBranch();
             }
         }
-
-        String prefix = Objects.requireNonNullElse(VersionOrder.prefix(head), "");
-        for (String b : branches) {
-            if (!prefix.equals(VersionOrder.prefix(b)) || b.equals(head)) {
-                continue;
-            }
-            if (VersionOrder.compare(b, version) < 0
-                    && (bestVersion == null || VersionOrder.compare(b, bestVersion) > 0)) {
-                bestVersion = b;
-                bestBranch = b;
-            }
-        }
-        return bestBranch;
+        return best;
     }
 
     private ReleaseDto.Commit toDto(GithubCommit c, CommitClassifier.Result cls, Link link, Map<String, String> names) {
