@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-/** 제보 처리 결과를 원 슬랙 스레드에 답글로 남긴다 (best-effort — 실패해도 제보 처리는 유지). */
+/** 제보 처리 결과를 원 슬랙 스레드에 답글로 남기고 원 메시지 리액션을 바꾼다 (best-effort — 실패해도 제보 처리는 유지). */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -34,6 +34,30 @@ public class IssueReportSlackReplyListener {
                 return;
             }
             String botToken = slackOAuthService.decryptBotToken(installations.get(0));
+            // 리액션은 reactions:write 스코프가 필요하다 — 재설치 전 워크스페이스는 missing_scope 로 실패하지만 답글은 그대로 남긴다
+            for (String name : event.removeReactions()) {
+                try {
+                    slackApiClient.removeReaction(botToken, event.channelId(), event.threadTs(), name);
+                } catch (Exception e) {
+                    log.info(
+                            "Issue report reaction :{}: remove skipped (channel {}): {}",
+                            name,
+                            event.channelId(),
+                            e.getMessage());
+                }
+            }
+            if (event.addReaction() != null) {
+                try {
+                    slackApiClient.addReaction(botToken, event.channelId(), event.threadTs(), event.addReaction());
+                } catch (Exception e) {
+                    log.info(
+                            "Issue report reaction :{}: add skipped (channel {}): {}",
+                            event.addReaction(),
+                            event.channelId(),
+                            e.getMessage());
+                }
+            }
+            if (event.mrkdwnText() == null) return;
             slackApiClient.postThreadReply(
                     botToken,
                     event.channelId(),

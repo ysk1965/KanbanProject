@@ -4,8 +4,11 @@ import { format, parseISO } from 'date-fns';
 import { useTranslation } from 'react-i18next';
 import { Feature, Milestone } from '../types';
 import { getMilestoneColorByIndex } from '../utils/milestoneColor';
+import { useMilestoneVersions } from '../hooks/useMilestoneVersions';
 
 interface MilestoneTabBarProps {
+  /** 있으면 마일스톤에 연결된 버전 번호(1.01.02)를 칩에 함께 표시 */
+  boardId?: string;
   milestones: Milestone[];
   allFeatures: Feature[];
   selectedMilestoneId: string;
@@ -16,6 +19,7 @@ interface MilestoneTabBarProps {
 
 // 보드 서브뷰 상단 마일스톤 필터 탭 바
 export const MilestoneTabBar = memo(function MilestoneTabBar({
+  boardId,
   milestones,
   allFeatures,
   selectedMilestoneId,
@@ -24,6 +28,7 @@ export const MilestoneTabBar = memo(function MilestoneTabBar({
   onOpenMilestone,
 }: MilestoneTabBarProps) {
   const { t } = useTranslation();
+  const { byMilestone } = useMilestoneVersions(boardId);
 
   const hasUnassignedFeatures = useMemo(() => {
     const allMilestoneFeatureIds = new Set(
@@ -82,6 +87,20 @@ export const MilestoneTabBar = memo(function MilestoneTabBar({
               >
                 {startDate} ~ {endDate}
               </span>
+              {byMilestone[milestone.id]?.[0] && (
+                <span
+                  className={`rounded-full px-1.5 text-xs font-bold tabular-nums ${
+                    selectedMilestoneId === milestone.id
+                      ? 'bg-white/20 text-white'
+                      : 'bg-foreground/[0.06] text-slate-400'
+                  }`}
+                  title="연결된 버전"
+                >
+                  {byMilestone[milestone.id][0].version}
+                  {byMilestone[milestone.id].length > 1 &&
+                    ` +${byMilestone[milestone.id].length - 1}`}
+                </span>
+              )}
             </button>
           );
         })}

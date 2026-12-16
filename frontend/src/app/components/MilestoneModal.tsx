@@ -23,6 +23,8 @@ import type { Milestone, Feature, MilestoneFeatureInfo } from '../types';
 import { getTodayDateString } from '../utils/dateUtils';
 import { MilestoneTimeline, type TimelineDraft } from './milestone/MilestoneTimeline';
 import { MilestoneFeatureStrip } from './milestone/MilestoneFeatureStrip';
+import { MilestoneVersionChip } from './release/MilestoneVersionChip';
+import { useMilestoneVersions } from '../hooks/useMilestoneVersions';
 import {
   addDays,
   daysBetween,
@@ -97,6 +99,8 @@ export function MilestoneModal({
 }: MilestoneModalProps) {
   const { t } = useTranslation();
   const today = getTodayDateString();
+  // 마일스톤 ↔ 출시 버전(1.01.02) — 제목 줄 버전 칩
+  const milestoneVersions = useMilestoneVersions(isOpen ? boardId : undefined);
 
   // ── 생성 상태 ──
   const [createOpen, setCreateOpen] = useState(false);
@@ -551,6 +555,16 @@ export function MilestoneModal({
           >
             {dayPill.text}
           </span>
+        )}
+        {boardId && milestone && (
+          <MilestoneVersionChip
+            boardId={boardId}
+            milestoneId={milestone.id}
+            versions={milestoneVersions.byMilestone[milestone.id] ?? []}
+            allVersions={milestoneVersions.versions}
+            canEdit={canEdit}
+            onSave={(inputs) => milestoneVersions.save(milestone.id, inputs)}
+          />
         )}
         {shown.is_default && (
           <span className="rounded-full bg-slate-500/15 px-2 py-0.5 text-xs font-bold text-slate-500">

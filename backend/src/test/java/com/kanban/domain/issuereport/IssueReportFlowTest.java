@@ -17,6 +17,7 @@ import com.kanban.domain.feature.Feature;
 import com.kanban.domain.feature.FeatureRepository;
 import com.kanban.domain.issuereport.dto.IssueReportRequest;
 import com.kanban.domain.issuereport.dto.IssueReportResponse;
+import com.kanban.domain.issuereport.event.IssueReportSlackReplyEvent;
 import com.kanban.domain.issuereport.service.IssueReportService;
 import com.kanban.domain.milestone.Milestone;
 import com.kanban.domain.milestone.MilestoneRepository;
@@ -28,19 +29,26 @@ import com.kanban.domain.user.UserRepository;
 import com.kanban.global.exception.BusinessException;
 import com.kanban.global.exception.ErrorCode;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 보드 제보함 흐름 — test 프로파일(H2)에서 서비스를 실제 저장소로 끝까지 돌린다. */
 @SpringBootTest
 @ActiveProfiles("test")
 @DisplayName("보드 제보함 흐름")
+@RecordApplicationEvents
 class IssueReportFlowTest {
+
+    @Autowired
+    ApplicationEvents events;
 
     @Autowired
     IssueReportService service;
@@ -239,6 +247,55 @@ class IssueReportFlowTest {
         assertThat(merged.getTaskTitle()).isEqualTo("미지정_이슈");
         // 마일스톤·스프린트가 없으면 스프린트 담기는 조용히 건너뛴다
         assertThat(target.getSprintName()).isNull();
+    }
+
+    @Test
+    @DisplayName("슬랙 제보 반려 → 원 메시지에 🚫 리액션, 되돌리면 떼고, 보류 뒤 전환하면 💤 떼고 ✅")
+    void slackReactionsFollowStatus() {
+        Fixture f = setup();
+        var slackReport = service.createFromSlack(
+                f.boardId(),
+                null,
+                "QA 담당",
+                "브리올 획득 연출",
+                null,
+                IssueReportKind.BUG,
+                IssueReportSeverity.HIGH,
+                "T1",
+                "C1",
+                "1733550000.000200",
+                null);
+        String id = slackReport.getId();
+
+        events.clear();
+        service.decline(f.boardId(), id, f.ownerId(), new IssueReportRequest.Decline("러브랑 통일하기 어려움"));
+        IssueReportSlackReplyEvent declined = lastReply();
+        assertThat(declined.addReaction()).isEqualTo("no_entry_sign");
+        assertThat(declined.removeReactions()).isEmpty();
+        assertThat(declined.mrkdwnText()).contains("진행하지 않기로");
+
+        service.reopen(f.boardId(), id, f.ownerId());
+        IssueReportSlackReplyEvent reopened = lastReply();
+        assertThat(reopened.mrkdwnText()).isNull();
+        assertThat(reopened.addReaction()).isNull();
+        assertThat(reopened.removeReactions()).containsExactly("no_entry_sign");
+
+        service.snooze(f.boardId(), id, f.ownerId(), new IssueReportRequest.Snooze(3));
+        assertThat(lastReply().addReaction()).isEqualTo("zzz");
+        service.reopen(f.boardId(), id, f.ownerId());
+        assertThat(lastReply().removeReactions()).containsExactly("zzz");
+
+        service.accept(f.boardId(), id, f.ownerId(), new IssueReportRequest.Accept(null, null, null, null));
+        IssueReportSlackReplyEvent accepted = lastReply();
+        assertThat(accepted.addReaction()).isEqualTo("white_check_mark");
+        assertThat(accepted.removeReactions()).isEmpty();
+    }
+
+    private IssueReportSlackReplyEvent lastReply() {
+        List<IssueReportSlackReplyEvent> replies =
+                events.stream(IssueReportSlackReplyEvent.class).toList();
+        assertThat(replies).isNotEmpty();
+        return replies.get(replies.size() - 1);
     }
 
     @Test

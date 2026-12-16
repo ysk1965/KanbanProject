@@ -3075,6 +3075,7 @@ export function KanbanBoardPage() {
           viewMode !== 'mindmap' &&
           milestones.length > 0 && (
             <MilestoneTabBar
+              boardId={boardId}
               milestones={milestones}
               allFeatures={allFeatures}
               selectedMilestoneId={kanbanSelectedMilestoneId}

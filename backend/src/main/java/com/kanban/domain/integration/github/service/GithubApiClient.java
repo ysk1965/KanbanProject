@@ -6,6 +6,9 @@ import com.kanban.domain.integration.github.dto.GithubCommit;
 import com.kanban.domain.integration.github.dto.GithubRepoRef;
 import com.kanban.global.exception.BusinessException;
 import com.kanban.global.exception.ErrorCode;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.*;
@@ -15,11 +18,6 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
-
-import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
 
 /**
  * GitHub REST v3 호출. 필요한 것은 세 가지뿐이다 — 설치 저장소 목록, 커밋 목록, 커밋 상세.
@@ -37,9 +35,10 @@ public class GithubApiClient {
     private final GithubAppTokenService tokenService;
     private final RestTemplate restTemplate;
 
-    public GithubApiClient(GithubAppProperties properties,
-                           GithubAppTokenService tokenService,
-                           @Qualifier("githubRestTemplate") RestTemplate restTemplate) {
+    public GithubApiClient(
+            GithubAppProperties properties,
+            GithubAppTokenService tokenService,
+            @Qualifier("githubRestTemplate") RestTemplate restTemplate) {
         this.properties = properties;
         this.tokenService = tokenService;
         this.restTemplate = restTemplate;
@@ -55,8 +54,7 @@ public class GithubApiClient {
     }
 
     /** username 존재 확인용 요약 — 보드 공유 모달에서 멤버에 붙일 GitHub 로그인이 실재하는지 볼 때 쓴다. */
-    public record GithubUserRef(String login, String name, String avatarUrl, String htmlUrl, String type) {
-    }
+    public record GithubUserRef(String login, String name, String avatarUrl, String htmlUrl, String type) {}
 
     /**
      * GitHub username 조회. 설치가 있으면 그 토큰으로(레이트 리밋 5000/h), 없으면 비인증으로(60/h) 부른다 —
@@ -76,8 +74,8 @@ public class GithubApiClient {
         headers.set("X-GitHub-Api-Version", "2022-11-28");
 
         try {
-            ResponseEntity<JsonNode> response = restTemplate.exchange(
-                    url, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
+            ResponseEntity<JsonNode> response =
+                    restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
             JsonNode body = response.getBody();
             if (body == null) {
                 return null;
@@ -95,7 +93,8 @@ public class GithubApiClient {
             }
             if (status == 403 || status == 429) {
                 String remaining = e.getResponseHeaders() != null
-                        ? e.getResponseHeaders().getFirst("x-ratelimit-remaining") : null;
+                        ? e.getResponseHeaders().getFirst("x-ratelimit-remaining")
+                        : null;
                 if ("0".equals(remaining) || status == 429) {
                     throw new BusinessException(ErrorCode.GITHUB_RATE_LIMITED);
                 }
@@ -116,8 +115,7 @@ public class GithubApiClient {
         List<GithubRepoRef> repos = new ArrayList<>();
 
         for (int page = 1; page <= 10; page++) {
-            String url = UriComponentsBuilder
-                    .fromUriString(properties.getApiBaseUrl() + "/installation/repositories")
+            String url = UriComponentsBuilder.fromUriString(properties.getApiBaseUrl() + "/installation/repositories")
                     .queryParam("per_page", PAGE_SIZE)
                     .queryParam("page", page)
                     .toUriString();
@@ -133,8 +131,7 @@ public class GithubApiClient {
                         repo.path("name").asText(),
                         repo.path("default_branch").asText("main"),
                         repo.path("private").asBoolean(false),
-                        repo.path("html_url").asText(null)
-                ));
+                        repo.path("html_url").asText(null)));
             }
             if (items.size() < PAGE_SIZE) {
                 break;
@@ -149,8 +146,8 @@ public class GithubApiClient {
         List<String> branches = new ArrayList<>();
 
         for (int page = 1; page <= 10; page++) {
-            String url = UriComponentsBuilder
-                    .fromUriString(properties.getApiBaseUrl() + "/repos/" + repoFullName + "/branches")
+            String url = UriComponentsBuilder.fromUriString(
+                            properties.getApiBaseUrl() + "/repos/" + repoFullName + "/branches")
                     .queryParam("per_page", PAGE_SIZE)
                     .queryParam("page", page)
                     .toUriString();
@@ -172,21 +169,71 @@ public class GithubApiClient {
         return branches;
     }
 
+    /** 저장소 기본 브랜치 이름 — 비교의 head를 정할 때 보드 설정에 브랜치가 비어 있으면 쓴다. */
+    public String getDefaultBranch(String installationId, String repoFullName) {
+        String token = tokenService.getInstallationToken(installationId);
+        JsonNode body = get(properties.getApiBaseUrl() + "/repos/" + repoFullName, token);
+        return body.path("default_branch").asText("main");
+    }
+
+    /** 두 ref 비교 결과. commits는 오래된 순, merge 커밋 포함. */
+    public record CompareResult(List<GithubCommit> commits, String htmlUrl, int totalCommits, boolean truncated) {}
+
+    /**
+     * {@code base...head} 비교 — head에는 있고 base에는 없는 커밋. 페이지를 넘기며 최대
+     * {@code maxCommits}개까지 모은다(파일 목록은 쓰지 않는다).
+     */
+    public CompareResult compare(String installationId, String repoFullName, String base, String head, int maxCommits) {
+        String token = tokenService.getInstallationToken(installationId);
+        List<GithubCommit> commits = new ArrayList<>();
+        String htmlUrl = null;
+        int total = 0;
+        int maxPages = Math.max(1, (maxCommits + PAGE_SIZE - 1) / PAGE_SIZE);
+
+        for (int page = 1; page <= maxPages; page++) {
+            String url = UriComponentsBuilder.fromUriString(
+                            properties.getApiBaseUrl() + "/repos/" + repoFullName + "/compare/" + base + "..." + head)
+                    .queryParam("per_page", PAGE_SIZE)
+                    .queryParam("page", page)
+                    .toUriString();
+            JsonNode body = get(url, token, properties.getApiRetryCount());
+            if (page == 1) {
+                htmlUrl = body.path("html_url").asText(null);
+                total = body.path("total_commits").asInt(0);
+            }
+            JsonNode items = body.path("commits");
+            if (!items.isArray() || items.isEmpty()) {
+                break;
+            }
+            for (JsonNode node : items) {
+                GithubCommit commit = toCommit(node, repoFullName);
+                if (commit != null) {
+                    commits.add(commit);
+                }
+            }
+            if (items.size() < PAGE_SIZE || commits.size() >= maxCommits) {
+                break;
+            }
+        }
+        boolean truncated = total > commits.size();
+        return new CompareResult(commits, htmlUrl, total, truncated);
+    }
+
     /**
      * 기간 내 커밋. {@code since}는 포함, {@code until}은 GitHub도 포함으로 다루므로
      * 끝점 중복을 피하려면 호출부가 1초를 빼서 넘긴다.
      *
      * @param branch null이면 저장소 기본 브랜치
      */
-    public List<GithubCommit> listCommits(String installationId, String repoFullName,
-                                          String branch, String sinceIso, String untilIso) {
+    public List<GithubCommit> listCommits(
+            String installationId, String repoFullName, String branch, String sinceIso, String untilIso) {
         String token = tokenService.getInstallationToken(installationId);
         List<GithubCommit> commits = new ArrayList<>();
         int maxPages = Math.max(1, properties.getMaxCommitsPerRepo() / PAGE_SIZE + 1);
 
         for (int page = 1; page <= maxPages; page++) {
-            UriComponentsBuilder builder = UriComponentsBuilder
-                    .fromUriString(properties.getApiBaseUrl() + "/repos/" + repoFullName + "/commits")
+            UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(
+                            properties.getApiBaseUrl() + "/repos/" + repoFullName + "/commits")
                     .queryParam("since", sinceIso)
                     .queryParam("until", untilIso)
                     .queryParam("per_page", PAGE_SIZE)
@@ -223,8 +270,7 @@ public class GithubApiClient {
      */
     public GithubCommit enrichWithStats(String installationId, GithubCommit commit) {
         String token = tokenService.getInstallationToken(installationId);
-        String url = properties.getApiBaseUrl() + "/repos/" + commit.repoFullName()
-                + "/commits/" + commit.sha();
+        String url = properties.getApiBaseUrl() + "/repos/" + commit.repoFullName() + "/commits/" + commit.sha();
         try {
             JsonNode body = get(url, token);
             JsonNode stats = body.path("stats");
@@ -277,9 +323,10 @@ public class GithubApiClient {
                 dateText != null ? OffsetDateTime.parse(dateText) : null,
                 node.path("html_url").asText(null),
                 merge,
-                0, 0, 0,
-                List.of()
-        );
+                0,
+                0,
+                0,
+                List.of());
     }
 
     private JsonNode get(String url, String token) {
@@ -300,8 +347,7 @@ public class GithubApiClient {
         int attempt = 0;
         while (true) {
             try {
-                ResponseEntity<JsonNode> response = restTemplate.exchange(
-                        url, HttpMethod.GET, entity, JsonNode.class);
+                ResponseEntity<JsonNode> response = restTemplate.exchange(url, HttpMethod.GET, entity, JsonNode.class);
                 JsonNode body = response.getBody();
                 if (body == null) {
                     throw new BusinessException(ErrorCode.GITHUB_API_ERROR, "응답이 비어 있습니다");
@@ -312,8 +358,7 @@ public class GithubApiClient {
                 if (attempt++ >= retriesOnTimeout) {
                     throw e;
                 }
-                log.debug("GitHub 타임아웃 재시도 {}/{} url={}: {}",
-                        attempt, retriesOnTimeout, url, e.getMessage());
+                log.debug("GitHub 타임아웃 재시도 {}/{} url={}: {}", attempt, retriesOnTimeout, url, e.getMessage());
                 backoff(properties.getApiRetryBackoffMillis() * attempt);
             } catch (HttpStatusCodeException e) {
                 // 상태 응답(4xx/5xx)은 재시도 대상이 아니다 — 바로 도메인 예외로 매핑한다.
@@ -343,8 +388,8 @@ public class GithubApiClient {
         }
         if (status == 403 || status == 429) {
             // 403은 레이트 리밋일 수도, 권한 부족일 수도 있다 — 헤더로 구분한다.
-            String remaining = e.getResponseHeaders() != null
-                    ? e.getResponseHeaders().getFirst("x-ratelimit-remaining") : null;
+            String remaining =
+                    e.getResponseHeaders() != null ? e.getResponseHeaders().getFirst("x-ratelimit-remaining") : null;
             if ("0".equals(remaining) || status == 429) {
                 return new BusinessException(ErrorCode.GITHUB_RATE_LIMITED);
             }

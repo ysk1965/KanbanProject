@@ -558,6 +558,11 @@ export interface Task {
   jira_issue_key?: string | null;
   /** 이 태스크에 적용된 체크리스트 프리셋 (해제하면 null, 항목은 유지) */
   preset_id?: string | null;
+  /** 담긴 스프린트 — 카드의 "스프린트 밖" 경고용. 백로그면 null/생략 */
+  sprint_id?: string | null;
+  sprint_seq?: number | null;
+  sprint_start_date?: string | null;
+  sprint_end_date?: string | null;
 }
 
 // ========================================

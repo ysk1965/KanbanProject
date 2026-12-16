@@ -226,6 +226,28 @@ public class SlackApiClient {
         return callSlackApiGet(botToken, url);
     }
 
+    /**
+     * 메시지에 봇 이름으로 리액션을 단다({@code reactions.add}, 스코프 {@code reactions:write}).
+     * {@code name}은 콜론 없는 이모지 이름. 이미 달려 있으면 Slack 이 {@code already_reacted}로 실패하므로
+     * 호출부에서 best-effort로 감싼다.
+     */
+    public Map<String, Object> addReaction(String botToken, String channelId, String ts, String name) {
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("channel", channelId);
+        body.put("timestamp", ts);
+        body.put("name", name);
+        return callSlackApi(botToken, "/reactions.add", body);
+    }
+
+    /** 봇이 단 리액션을 뗀다({@code reactions.remove}). 없으면 {@code no_reaction}으로 실패한다. */
+    public Map<String, Object> removeReaction(String botToken, String channelId, String ts, String name) {
+        Map<String, Object> body = new java.util.HashMap<>();
+        body.put("channel", channelId);
+        body.put("timestamp", ts);
+        body.put("name", name);
+        return callSlackApi(botToken, "/reactions.remove", body);
+    }
+
     /** 메시지 퍼머링크 ({@code chat.getPermalink}). 실패하면 null. */
     public String getPermalink(String botToken, String channelId, String ts) {
         try {

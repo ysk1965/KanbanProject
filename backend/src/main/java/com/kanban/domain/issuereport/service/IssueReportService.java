@@ -271,6 +271,7 @@ public class IssueReportService {
         String note = buildItemNote(report);
         commentService.createSystemComment(board, issueTask, actor, truncate(note, MAX_COMMENT_LENGTH), item.getId());
 
+        IssueReportStatus previous = report.getStatus();
         report.accept(issueTask.getId(), item.getId(), actor);
         broadcast(boardId, actor);
 
@@ -284,7 +285,7 @@ public class IssueReportService {
             text.append(" · 담당 *").append(escapeSlack(assigneeName)).append('*');
         if (sprint != null) text.append(" · ").append(escapeSlack(sprint.getName()));
         text.append("\n<").append(reportUrl(boardId, report.getId())).append("|제보함에서 보기>");
-        publishSlackReply(report, text.toString());
+        publishSlackReply(report, text.toString(), previous);
 
         log.info(
                 "Issue report #R-{} accepted into {} on board {}",
@@ -377,12 +378,14 @@ public class IssueReportService {
                 MAX_COMMENT_LENGTH);
         commentService.createSystemComment(task.getBoard(), task, actor, comment);
 
+        IssueReportStatus previous = report.getStatus();
         report.merge(task.getId(), actor);
         broadcast(boardId, actor);
         publishSlackReply(
                 report,
                 ":link: 기존 태스크 *" + task.getTaskKey() + " " + escapeSlack(task.getTitle()) + "*에 합쳐졌어요\n<"
-                        + boardUrl(boardId, task.getId()) + "|보드에서 보기>");
+                        + boardUrl(boardId, task.getId()) + "|보드에서 보기>",
+                previous);
         return toItem(report, nowUtc(), task);
     }
 
@@ -392,9 +395,10 @@ public class IssueReportService {
         boardPermissionService.checkAdminOrAbove(boardId, userId);
         BoardIssueReport report = loadOpen(boardId, reportId);
         User actor = loadUser(userId);
+        IssueReportStatus previous = report.getStatus();
         report.snooze(nowUtc().plusDays(request.getDays()), actor);
         broadcast(boardId, actor);
-        publishSlackReply(report, ":zzz: " + request.getDays() + "일 뒤 다시 검토하기로 했어요");
+        publishSlackReply(report, ":zzz: " + request.getDays() + "일 뒤 다시 검토하기로 했어요", previous);
         return toItem(report, nowUtc(), null);
     }
 
@@ -404,9 +408,11 @@ public class IssueReportService {
         boardPermissionService.checkAdminOrAbove(boardId, userId);
         BoardIssueReport report = loadOpen(boardId, reportId);
         User actor = loadUser(userId);
+        IssueReportStatus previous = report.getStatus();
         report.decline(request.getReason().trim(), actor);
         broadcast(boardId, actor);
-        publishSlackReply(report, ":no_entry_sign: 이번엔 진행하지 않기로 했어요\n> " + escapeSlack(report.getDeclineReason()));
+        publishSlackReply(
+                report, ":no_entry_sign: 이번엔 진행하지 않기로 했어요\n> " + escapeSlack(report.getDeclineReason()), previous);
         return toItem(report, nowUtc(), null);
     }
 
@@ -421,6 +427,8 @@ public class IssueReportService {
         }
         report.reopen();
         broadcast(boardId, loadUser(userId));
+        // 답글 없이 원 메시지의 🚫/💤 리액션만 뗀다
+        publishSlackReply(report, null, status);
         return toItem(report, nowUtc(), null);
     }
 
@@ -603,13 +611,45 @@ public class IssueReportService {
     }
 
     private void publishSlackReply(BoardIssueReport report, String mrkdwnText) {
-        if (report.getSlackChannelId() == null
-                || report.getSlackMessageTs() == null
-                || report.getSlackTeamId() == null) {
-            return;
-        }
+        if (!hasSlackOrigin(report)) return;
         eventPublisher.publishEvent(new IssueReportSlackReplyEvent(
                 report.getSlackTeamId(), report.getSlackChannelId(), report.getSlackMessageTs(), mrkdwnText));
+    }
+
+    /**
+     * 분류 결과 답글 + 원 메시지 리액션 교체. 원 메시지 🎫 옆에 현재 상태 이모지를 달고, 직전 상태(보류·반려)에서
+     * 단 이모지는 뗀다 — 기한 지난 보류를 다시 분류할 때 💤 가 남지 않게. {@code mrkdwnText}가 null 이면 리액션만.
+     */
+    private void publishSlackReply(BoardIssueReport report, String mrkdwnText, IssueReportStatus previous) {
+        if (!hasSlackOrigin(report)) return;
+        String add = statusReaction(report.getStatus());
+        String prev = statusReaction(previous);
+        List<String> remove = prev != null && !prev.equals(add) ? List.of(prev) : List.of();
+        eventPublisher.publishEvent(new IssueReportSlackReplyEvent(
+                report.getSlackTeamId(),
+                report.getSlackChannelId(),
+                report.getSlackMessageTs(),
+                mrkdwnText,
+                add,
+                remove));
+    }
+
+    private static boolean hasSlackOrigin(BoardIssueReport report) {
+        return report.getSlackChannelId() != null
+                && report.getSlackMessageTs() != null
+                && report.getSlackTeamId() != null;
+    }
+
+    /** 상태별 원 메시지 리액션 (콜론 없는 이모지 이름). NEW 는 🎫 만 둔다. */
+    static String statusReaction(IssueReportStatus status) {
+        if (status == null) return null;
+        return switch (status) {
+            case ACCEPTED -> "white_check_mark";
+            case MERGED -> "link";
+            case SNOOZED -> "zzz";
+            case DECLINED -> "no_entry_sign";
+            case NEW -> null;
+        };
     }
 
     private String boardUrl(String boardId, String taskIdOrNull) {

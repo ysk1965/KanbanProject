@@ -11,7 +11,7 @@ import {
   RefObject,
 } from 'react';
 import { motion } from 'framer-motion';
-import { Eye, Plus, GripVertical, Diamond, Loader2, Inbox } from 'lucide-react';
+import { Eye, Plus, GripVertical, Diamond, Loader2, Inbox, GitBranch } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   DndContext,
@@ -60,13 +60,15 @@ import { useIssueReports } from '../hooks/useIssueReports';
 import { IssueReportInbox } from '../components/issuereport/IssueReportInbox';
 import { QuickReportModal } from '../components/issuereport/QuickReportModal';
 import { ReportTray } from '../components/issuereport/ReportTray';
+import { ReleaseNotesView } from '../components/release/ReleaseNotesView';
 
 /**
  * 칸반 탭 안의 형제 화면. 셋 다 컬럼 축·데이터 스코프가 서로 달라 "뷰 전환"이 아니라
  * 화면 전환이다 — 스프린트(스프린트 스코프) · 블록 보드(보드 스코프, 블록 관리)
- * · JIRA(보드 스코프, 진행 단계 축) · 제보함(태스크가 되기 전 대기 칸, 관리자가 분류).
+ * · JIRA(보드 스코프, 진행 단계 축) · 제보함(태스크가 되기 전 대기 칸, 관리자가 분류)
+ * · 업데이트(마일스톤 버전 브랜치에 들어간 커밋, git 기준).
  */
-type BoardMode = 'sprint' | 'blocks' | 'jira' | 'reports';
+type BoardMode = 'sprint' | 'blocks' | 'jira' | 'reports' | 'updates';
 
 interface KanbanViewProps {
   boardId: string;
@@ -198,7 +200,9 @@ export const KanbanView = memo(function KanbanView({
   const [boardMode, setBoardModeState] = useState<BoardMode>(() => {
     if (typeof window === 'undefined') return 'sprint';
     const saved = localStorage.getItem(`kanbanBoardMode:${boardId}`);
-    return saved === 'blocks' || saved === 'jira' || saved === 'reports' ? saved : 'sprint';
+    return saved === 'blocks' || saved === 'jira' || saved === 'reports' || saved === 'updates'
+      ? saved
+      : 'sprint';
   });
   const setBoardMode = (mode: BoardMode) => {
     setBoardModeState(mode);
@@ -255,8 +259,8 @@ export const KanbanView = memo(function KanbanView({
   // 토글 없는 블록 보드에 갇히지 않도록. 권한이 뒤늦게 도착해도 자동으로 맞춰진다.
   // JIRA도 같은 이유로 연동이 끊기거나 옵션이 꺼지면 스프린트로 되돌린다.
   const effectiveBoardMode: BoardMode =
-    boardMode === 'reports'
-      ? 'reports'
+    boardMode === 'reports' || boardMode === 'updates'
+      ? boardMode
       : boardMode === 'blocks'
         ? isAdminOrOwner
           ? 'blocks'
@@ -610,6 +614,21 @@ export const KanbanView = memo(function KanbanView({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={effectiveBoardMode === 'updates'}
+              onClick={() => setBoardMode('updates')}
+              title="마일스톤 버전(예: 1.01.02) 브랜치에 들어간 변경 내역을 봅니다."
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                effectiveBoardMode === 'updates'
+                  ? 'bg-bridge-accent/15 text-bridge-accent'
+                  : 'text-slate-400 hover:text-foreground hover:bg-foreground/5'
+              }`}
+            >
+              <GitBranch className="w-3 h-3" />
+              업데이트
+            </button>
+            <button
+              type="button"
               onClick={() => setQuickReportOpen(true)}
               title="빠른 제보 (R)"
               className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-foreground hover:bg-foreground/5 transition-colors"
@@ -619,7 +638,17 @@ export const KanbanView = memo(function KanbanView({
             </button>
           </div>
 
-          {effectiveBoardMode === 'reports' ? (
+          {effectiveBoardMode === 'updates' ? (
+            <div className="flex-1 min-h-0">
+              <ReleaseNotesView
+                boardId={boardId}
+                milestones={milestones}
+                selectedMilestoneId={selectedMilestoneId}
+                canEdit={canEdit}
+                onOpenTask={openTaskById}
+              />
+            </div>
+          ) : effectiveBoardMode === 'reports' ? (
             <div className="flex-1 min-h-0">
               <IssueReportInbox
                 boardId={boardId}

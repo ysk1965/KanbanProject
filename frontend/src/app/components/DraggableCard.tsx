@@ -1,12 +1,21 @@
 import { useRef, useState, useMemo, useCallback, useEffect, memo } from 'react';
 import { Task, Feature, ChecklistItem } from '../types';
-import { Calendar, Clock, ChevronDown, ChevronUp, CheckSquare, Check } from 'lucide-react';
+import {
+  AlertCircle,
+  Calendar,
+  Clock,
+  ChevronDown,
+  ChevronUp,
+  CheckSquare,
+  Check,
+} from 'lucide-react';
 import { checklistAPI } from '../utils/api';
 import { emitBoardChecklistChanged } from '../utils/boardSync';
 import { useTaskDragState, useDragActions } from '../contexts/DragContext';
 import { getAssigneeHex, getInitials } from '../utils/assigneeColor';
 import { useTranslation } from 'react-i18next';
 import { CompletionParticles } from './CompletionParticles';
+import { isOutsideSprint } from '../utils/taskSprintDates';
 
 // 클릭으로 인정할 최대 이동 거리 (픽셀)
 const CLICK_THRESHOLD = 5;
@@ -86,6 +95,14 @@ export const DraggableCard = memo(function DraggableCard({
   assigneeFilter,
 }: DraggableCardProps) {
   const { t } = useTranslation();
+  // 날짜가 담긴 스프린트 기간을 벗어남 (완료된 건 경고하지 않음)
+  const outsideSprint =
+    !task.completed &&
+    !!task.sprint_id &&
+    isOutsideSprint(task, {
+      start_date: task.sprint_start_date ?? null,
+      end_date: task.sprint_end_date ?? null,
+    });
   const ref = useRef<HTMLDivElement>(null);
   const [localChecklistItems, setLocalChecklistItems] = useState<ChecklistItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -467,30 +484,43 @@ export const DraggableCard = memo(function DraggableCard({
         </div>
       )}
 
-      {/* 마감일 표시 */}
-      {task.due_date && (
+      {/* 마감일 + 스프린트 밖 경고 */}
+      {(task.due_date || outsideSprint) && (
         <div className="flex items-center gap-1.5 mb-1 pl-2">
-          <Calendar
-            size={12}
-            className={`${
-              isOverdue(task.due_date)
-                ? 'text-red-400'
-                : isDueSoon(task.due_date)
-                  ? 'text-amber-400'
-                  : 'text-amber-400'
-            }`}
-          />
-          <span
-            className={`text-xs font-bold ${
-              isOverdue(task.due_date)
-                ? 'text-red-300'
-                : isDueSoon(task.due_date)
-                  ? 'text-amber-300'
-                  : 'text-amber-300'
-            }`}
-          >
-            {formatDueDate(task.due_date)}
-          </span>
+          {task.due_date && (
+            <>
+              <Calendar
+                size={12}
+                className={`${
+                  isOverdue(task.due_date)
+                    ? 'text-red-400'
+                    : isDueSoon(task.due_date)
+                      ? 'text-amber-400'
+                      : 'text-amber-400'
+                }`}
+              />
+              <span
+                className={`text-xs font-bold ${
+                  isOverdue(task.due_date)
+                    ? 'text-red-300'
+                    : isDueSoon(task.due_date)
+                      ? 'text-amber-300'
+                      : 'text-amber-300'
+                }`}
+              >
+                {formatDueDate(task.due_date)}
+              </span>
+            </>
+          )}
+          {outsideSprint && (
+            <span
+              className="inline-flex items-center gap-1 text-xs font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400"
+              title={t('task.outsideSprintHint')}
+            >
+              <AlertCircle size={11} />
+              {t('task.outsideSprint', { sprint: `S${task.sprint_seq ?? ''}` })}
+            </span>
+          )}
         </div>
       )}
 

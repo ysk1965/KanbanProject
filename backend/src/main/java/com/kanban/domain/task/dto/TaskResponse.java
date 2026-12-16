@@ -3,14 +3,13 @@ package com.kanban.domain.task.dto;
 import com.kanban.domain.tag.Tag;
 import com.kanban.domain.task.Task;
 import com.kanban.domain.user.User;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
-
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
 
 public class TaskResponse {
 
@@ -41,16 +40,27 @@ public class TaskResponse {
         private int checklistTotal;
         private int checklistCompleted;
         private List<AssigneeInfo> assignees;
-        private String presetId;  // 적용된 체크리스트 프리셋 id (유형 라벨 칩용, nullable)
-        private String qaState;   // JIRA pull QA 상태 (REVIEW/VERIFIED/REJECTED, nullable)
-        private String jiraIssueKey;  // 살아있는 JIRA 이슈 링크가 있으면 그 키. null = JIRA 소유가 아님
+        private String presetId; // 적용된 체크리스트 프리셋 id (유형 라벨 칩용, nullable)
+        private String qaState; // JIRA pull QA 상태 (REVIEW/VERIFIED/REJECTED, nullable)
+        private String jiraIssueKey; // 살아있는 JIRA 이슈 링크가 있으면 그 키. null = JIRA 소유가 아님
+        // 담긴 스프린트 — 카드의 "스프린트 밖" 경고용. 백로그면 모두 null
+        private String sprintId;
+        private Integer sprintSeq;
+        private LocalDate sprintStartDate;
+        private LocalDate sprintEndDate;
 
-        public static Simple of(Task task, List<Tag> tags, int checklistTotal, int checklistCompleted, List<AssigneeInfo> assignees) {
+        public static Simple of(
+                Task task, List<Tag> tags, int checklistTotal, int checklistCompleted, List<AssigneeInfo> assignees) {
             return of(task, tags, checklistTotal, checklistCompleted, assignees, null);
         }
 
-        public static Simple of(Task task, List<Tag> tags, int checklistTotal, int checklistCompleted,
-                                List<AssigneeInfo> assignees, String jiraIssueKey) {
+        public static Simple of(
+                Task task,
+                List<Tag> tags,
+                int checklistTotal,
+                int checklistCompleted,
+                List<AssigneeInfo> assignees,
+                String jiraIssueKey) {
             return Simple.builder()
                     .id(task.getId())
                     .featureId(task.getFeature().getId())
@@ -58,7 +68,8 @@ public class TaskResponse {
                     .featureColor(task.getFeature().getColor())
                     .blockId(task.getBlock().getId())
                     .blockName(task.getBlock().getName())
-                    .milestoneId(task.getMilestone() != null ? task.getMilestone().getId() : null)
+                    .milestoneId(
+                            task.getMilestone() != null ? task.getMilestone().getId() : null)
                     .taskNumber(task.getTaskNumber())
                     .taskKey(task.getTaskKey())
                     .title(task.getTitle())
@@ -78,6 +89,10 @@ public class TaskResponse {
                     .presetId(task.getPresetId())
                     .qaState(task.getQaState() != null ? task.getQaState().name() : null)
                     .jiraIssueKey(jiraIssueKey)
+                    .sprintId(task.getSprint() != null ? task.getSprint().getId() : null)
+                    .sprintSeq(task.getSprint() != null ? task.getSprint().getSequenceNo() : null)
+                    .sprintStartDate(task.getSprint() != null ? task.getSprint().getStartDate() : null)
+                    .sprintEndDate(task.getSprint() != null ? task.getSprint().getEndDate() : null)
                     .build();
         }
     }
@@ -110,9 +125,14 @@ public class TaskResponse {
         private LocalDateTime createdAt;
         private LocalDateTime updatedAt;
         private LocalDateTime completedAt;
-        private String presetId;  // 적용된 체크리스트 프리셋 id (유형 라벨 칩용, nullable)
-        private String qaState;   // JIRA pull QA 상태 (REVIEW/VERIFIED/REJECTED, nullable)
-        private String jiraIssueKey;  // 살아있는 JIRA 이슈 링크가 있으면 그 키. null = JIRA 소유가 아님
+        private String presetId; // 적용된 체크리스트 프리셋 id (유형 라벨 칩용, nullable)
+        private String qaState; // JIRA pull QA 상태 (REVIEW/VERIFIED/REJECTED, nullable)
+        private String jiraIssueKey; // 살아있는 JIRA 이슈 링크가 있으면 그 키. null = JIRA 소유가 아님
+        // 담긴 스프린트 — 카드의 "스프린트 밖" 경고용. 백로그면 모두 null
+        private String sprintId;
+        private Integer sprintSeq;
+        private LocalDate sprintStartDate;
+        private LocalDate sprintEndDate;
 
         public static Detail of(Task task, List<Tag> tags) {
             return of(task, tags, null);
@@ -126,7 +146,8 @@ public class TaskResponse {
                     .featureColor(task.getFeature().getColor())
                     .blockId(task.getBlock().getId())
                     .blockName(task.getBlock().getName())
-                    .milestoneId(task.getMilestone() != null ? task.getMilestone().getId() : null)
+                    .milestoneId(
+                            task.getMilestone() != null ? task.getMilestone().getId() : null)
                     .taskNumber(task.getTaskNumber())
                     .taskKey(task.getTaskKey())
                     .title(task.getTitle())
@@ -147,6 +168,10 @@ public class TaskResponse {
                     .presetId(task.getPresetId())
                     .qaState(task.getQaState() != null ? task.getQaState().name() : null)
                     .jiraIssueKey(jiraIssueKey)
+                    .sprintId(task.getSprint() != null ? task.getSprint().getId() : null)
+                    .sprintSeq(task.getSprint() != null ? task.getSprint().getSequenceNo() : null)
+                    .sprintStartDate(task.getSprint() != null ? task.getSprint().getStartDate() : null)
+                    .sprintEndDate(task.getSprint() != null ? task.getSprint().getEndDate() : null)
                     .build();
         }
     }
@@ -191,10 +216,7 @@ public class TaskResponse {
         private String name;
 
         public static AssigneeInfo of(User user) {
-            return AssigneeInfo.builder()
-                    .id(user.getId())
-                    .name(user.getName())
-                    .build();
+            return AssigneeInfo.builder().id(user.getId()).name(user.getName()).build();
         }
     }
 
@@ -204,23 +226,26 @@ public class TaskResponse {
     public static class ListResponse {
         private List<Simple> tasks;
 
-        public static ListResponse of(List<Task> tasks,
-                                      Map<String, List<Tag>> taskTagsMap,
-                                      Map<String, int[]> checklistCountMap,
-                                      Map<String, List<AssigneeInfo>> taskAssigneesMap) {
+        public static ListResponse of(
+                List<Task> tasks,
+                Map<String, List<Tag>> taskTagsMap,
+                Map<String, int[]> checklistCountMap,
+                Map<String, List<AssigneeInfo>> taskAssigneesMap) {
             return of(tasks, taskTagsMap, checklistCountMap, taskAssigneesMap, Map.of());
         }
 
-        public static ListResponse of(List<Task> tasks,
-                                      Map<String, List<Tag>> taskTagsMap,
-                                      Map<String, int[]> checklistCountMap,
-                                      Map<String, List<AssigneeInfo>> taskAssigneesMap,
-                                      Map<String, String> jiraIssueKeyMap) {
+        public static ListResponse of(
+                List<Task> tasks,
+                Map<String, List<Tag>> taskTagsMap,
+                Map<String, int[]> checklistCountMap,
+                Map<String, List<AssigneeInfo>> taskAssigneesMap,
+                Map<String, String> jiraIssueKeyMap) {
             return ListResponse.builder()
                     .tasks(tasks.stream()
                             .map(t -> {
-                                int[] counts = checklistCountMap.getOrDefault(t.getId(), new int[]{0, 0});
-                                return Simple.of(t,
+                                int[] counts = checklistCountMap.getOrDefault(t.getId(), new int[] {0, 0});
+                                return Simple.of(
+                                        t,
                                         taskTagsMap.getOrDefault(t.getId(), List.of()),
                                         counts[0],
                                         counts[1],
