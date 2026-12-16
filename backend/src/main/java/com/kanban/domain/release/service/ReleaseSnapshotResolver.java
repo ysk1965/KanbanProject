@@ -7,6 +7,8 @@ import com.kanban.domain.integration.github.service.GithubTargetResolver;
 import com.kanban.domain.integration.github.service.GithubTargetResolver.CollectionPlan;
 import com.kanban.domain.release.MilestoneVersion;
 import com.kanban.domain.release.MilestoneVersionRepository;
+import com.kanban.domain.release.ReleaseContentRepository;
+import com.kanban.domain.release.dto.ReleaseDto;
 import com.kanban.domain.release.support.CommitTaskLinker.TaskInfo;
 import com.kanban.domain.task.Task;
 import com.kanban.domain.task.TaskRepository;
@@ -36,6 +38,7 @@ public class ReleaseSnapshotResolver {
     private final TaskRepository taskRepository;
     private final BoardMemberRepository boardMemberRepository;
     private final GithubTargetResolver targetResolver;
+    private final ReleaseContentRepository contentRepository;
 
     public record VersionRef(
             String id, String milestoneId, String version, String branch, int position, String effectiveBranch) {
@@ -60,7 +63,8 @@ public class ReleaseSnapshotResolver {
             List<TaskInfo> boardTasks,
             List<TaskInfo> milestoneTasks,
             Map<String, FeatureInfo> features,
-            Map<String, String> memberNameByLogin) {}
+            Map<String, String> memberNameByLogin,
+            List<ReleaseDto.Content> contents) {}
 
     @Transactional(readOnly = true)
     public Snapshot resolve(String boardId, String versionId) {
@@ -116,7 +120,10 @@ public class ReleaseSnapshotResolver {
                 boardTasks,
                 milestoneTasks,
                 features,
-                names);
+                names,
+                contentRepository.findByBoardIdOrderByPositionAsc(boardId).stream()
+                        .map(ReleaseDto.Content::of)
+                        .toList());
     }
 
     @Transactional(readOnly = true)

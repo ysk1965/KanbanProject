@@ -3,6 +3,7 @@ package com.kanban.domain.release.controller;
 import com.kanban.domain.release.dto.ReleaseDto;
 import com.kanban.domain.release.service.MilestoneVersionService;
 import com.kanban.domain.release.service.ReleaseChangesService;
+import com.kanban.domain.release.service.ReleaseContentService;
 import com.kanban.global.security.UserPrincipal;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -21,6 +22,7 @@ public class ReleaseController {
 
     private final MilestoneVersionService versionService;
     private final ReleaseChangesService changesService;
+    private final ReleaseContentService contentService;
 
     /** 보드의 모든 마일스톤 버전 — 마일스톤 칩·모달에 번호를 붙일 때 */
     @GetMapping("/releases/versions")
@@ -55,5 +57,21 @@ public class ReleaseController {
             @PathVariable String versionId,
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(changesService.changes(boardId, principal.getUserId(), versionId));
+    }
+
+    /** 콘텐츠 사전 — 「콘텐츠별」 분류의 콘텐츠 이름과 별칭 */
+    @GetMapping("/releases/contents")
+    public ResponseEntity<List<ReleaseDto.Content>> listContents(
+            @PathVariable String boardId, @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(contentService.list(boardId, principal.getUserId()));
+    }
+
+    /** 콘텐츠 사전 통째 교체 (순서 = 우선순위) */
+    @PutMapping("/releases/contents")
+    public ResponseEntity<List<ReleaseDto.Content>> replaceContents(
+            @PathVariable String boardId,
+            @Valid @RequestBody ReleaseDto.ReplaceContents request,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(contentService.replace(boardId, principal.getUserId(), request));
     }
 }

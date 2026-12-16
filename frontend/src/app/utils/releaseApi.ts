@@ -49,6 +49,39 @@ export interface ReleaseCommit {
     /** true = 제목 단어로 추정한 연결 (확인 필요) */
     inferred: boolean;
   } | null;
+  /** 콘텐츠별 분류 결과. null = 미분류 */
+  content?: ReleaseContentMatch | null;
+}
+
+/** 콘텐츠 사전 한 줄. auto = 사전이 비어 있어 태스크 말머리로 임시로 만든 것 */
+export interface ReleaseContent {
+  id: string;
+  name: string;
+  color?: string | null;
+  aliases: string[];
+  auto: boolean;
+}
+
+export interface ReleaseContentInput {
+  name: string;
+  color?: string | null;
+  aliases: string[];
+}
+
+export type ReleaseContentReason = 'TASK' | 'PATH' | 'WORD';
+
+export interface ReleaseContentMatch {
+  id: string;
+  /** TASK = 태스크 말머리·제목 · PATH = 바뀐 파일 경로 · WORD = 커밋 제목 단어 */
+  reason: ReleaseContentReason;
+  detail?: string | null;
+  /** 태스크와 다른 콘텐츠를 가리키는 경로가 있으면 그 콘텐츠 id */
+  alt_id?: string | null;
+}
+
+export interface ReleaseContentSuggestion {
+  name: string;
+  count: number;
 }
 
 export interface ReleaseRepoRange {
@@ -93,6 +126,10 @@ export interface ReleaseChanges {
     }[];
     unlinked_commit_count: number;
   };
+  contents: ReleaseContent[];
+  content_suggestions: { tags: ReleaseContentSuggestion[]; folders: ReleaseContentSuggestion[] };
+  /** 파일 경로를 아직 못 받은 커밋 수 — 새로고침하면 이어서 받는다 */
+  files_pending: number;
 }
 
 export const releaseAPI = {
@@ -108,6 +145,12 @@ export const releaseAPI = {
     apiClient.get<ReleaseBranchStatus>(
       `/boards/${boardId}/releases/branch-status?branch=${encodeURIComponent(branch)}`,
     ),
+
+  listContents: (boardId: string) =>
+    apiClient.get<ReleaseContent[]>(`/boards/${boardId}/releases/contents`),
+
+  replaceContents: (boardId: string, contents: ReleaseContentInput[]) =>
+    apiClient.put<ReleaseContent[]>(`/boards/${boardId}/releases/contents`, { contents }),
 
   changes: (boardId: string, versionId: string) =>
     apiClient.get<ReleaseChanges>(`/boards/${boardId}/releases/versions/${versionId}/changes`),

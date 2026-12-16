@@ -3,12 +3,15 @@ import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   ExternalLink,
+  FolderOpen,
   GitBranch,
   GitCompare,
   Loader2,
   RefreshCw,
+  Settings2,
   Sparkles,
   SquareCheck,
+  Type,
 } from 'lucide-react';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useMilestoneVersions } from '../../hooks/useMilestoneVersions';
@@ -21,6 +24,13 @@ import {
   releaseAPI,
 } from '../../utils/releaseApi';
 import { MilestoneVersionChip } from './MilestoneVersionChip';
+import { ContentDictionaryModal } from './ContentDictionaryModal';
+import {
+  BUILD_GROUP,
+  UNCLASSIFIED_GROUP,
+  classifiedRatio,
+  groupByContent,
+} from '../../utils/releaseContent';
 
 // ── 분류 표시 ──
 
@@ -36,7 +46,14 @@ const TYPE_META: Record<ReleaseCommitType, { label: string; cls: string }> = {
 const TYPE_ORDER: ReleaseCommitType[] = ['feat', 'fix', 'style', 'perf', 'change', 'infra', 'etc'];
 const NO_FEATURE = '__none__';
 
-type GroupBy = 'feature' | 'type';
+type GroupBy = 'feature' | 'type' | 'content';
+
+const GROUP_LABEL: Record<GroupBy, string> = {
+  feature: '피처별',
+  type: '유형별',
+  content: '콘텐츠별',
+};
+const GROUP_BY_KEY = 'bridge:release-group-by';
 
 interface ReleaseNotesViewProps {
   boardId: string;
@@ -80,7 +97,15 @@ export function ReleaseNotesView({
   const [changes, setChanges] = useState<ReleaseChanges | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [groupBy, setGroupBy] = useState<GroupBy>('feature');
+  const [groupBy, setGroupByState] = useState<GroupBy>(() => {
+    const saved = localStorage.getItem(GROUP_BY_KEY);
+    return saved === 'type' || saved === 'content' ? saved : 'feature';
+  });
+  const setGroupBy = (g: GroupBy) => {
+    setGroupByState(g);
+    localStorage.setItem(GROUP_BY_KEY, g);
+  };
+  const [dictOpen, setDictOpen] = useState(false);
   const [hidden, setHidden] = useState<Set<ReleaseCommitType>>(() => new Set(['etc']));
 
   const load = useCallback(async () => {
@@ -119,7 +144,26 @@ export function ReleaseNotesView({
     [changes],
   );
 
+  const contentGroups = useMemo(
+    () => (groupBy === 'content' ? groupByContent(commits, changes?.contents ?? []) : []),
+    [groupBy, commits, changes],
+  );
+  const contentNameById = useMemo(
+    () => Object.fromEntries((changes?.contents ?? []).map((c) => [c.id, c.name])),
+    [changes],
+  );
+
   const groups = useMemo(() => {
+    if (groupBy === 'content') {
+      return contentGroups.map((g) => ({
+        key: g.key,
+        title: g.title,
+        color: g.color,
+        stat: null as { linked: number; total: number } | null,
+        items: g.items,
+        typeCounts: g.typeCounts,
+      }));
+    }
     if (groupBy === 'type') {
       return TYPE_ORDER.map((t) => ({
         key: t,
@@ -127,6 +171,7 @@ export function ReleaseNotesView({
         color: null as string | null,
         stat: null as { linked: number; total: number } | null,
         items: commits.filter((c) => c.type === t),
+        typeCounts: null as Partial<Record<ReleaseCommitType, number>> | null,
       })).filter((g) => g.items.length > 0);
     }
     const map = new Map<string, ReleaseCommit[]>();
@@ -150,9 +195,10 @@ export function ReleaseNotesView({
           color: f?.color ?? null,
           stat: f && f.task_total > 0 ? { linked: f.task_linked, total: f.task_total } : null,
           items,
+          typeCounts: null as Partial<Record<ReleaseCommitType, number>> | null,
         };
       });
-  }, [commits, groupBy, changes, featureById]);
+  }, [commits, groupBy, changes, featureById, contentGroups]);
 
   // ── 마일스톤 고르기 ──
   if (!milestone) {
@@ -353,7 +399,7 @@ export function ReleaseNotesView({
 
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <div className="inline-flex rounded-xl border border-foreground/[0.08] bg-foreground/[0.03] p-0.5">
-                {(['feature', 'type'] as GroupBy[]).map((g) => (
+                {(['feature', 'type', 'content'] as GroupBy[]).map((g) => (
                   <button
                     key={g}
                     type="button"
@@ -364,7 +410,7 @@ export function ReleaseNotesView({
                         : 'text-slate-400 hover:text-foreground'
                     }`}
                   >
-                    {g === 'feature' ? '피처별' : '유형별'}
+                    {GROUP_LABEL[g]}
                   </button>
                 ))}
               </div>
@@ -398,6 +444,23 @@ export function ReleaseNotesView({
               </span>
             </div>
 
+            {groupBy === 'content' && (
+              <ContentBar
+                ratio={classifiedRatio(contentGroups)}
+                auto={(changes.contents ?? []).length > 0 && changes.contents.every((c) => c.auto)}
+                empty={(changes.contents ?? []).length === 0}
+                filesPending={changes.files_pending ?? 0}
+                canEdit={canEdit}
+                onEdit={() => setDictOpen(true)}
+                groups={contentGroups.map((g) => ({
+                  key: g.key,
+                  title: g.title,
+                  color: g.color,
+                  count: g.items.length,
+                }))}
+              />
+            )}
+
             {groups.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-foreground/10 px-4 py-12 text-center text-sm text-slate-500">
                 {(changes.commits.length ?? 0) === 0
@@ -409,6 +472,7 @@ export function ReleaseNotesView({
                 {groups.map((g, gi) => (
                   <motion.section
                     key={g.key}
+                    id={`release-group-${g.key}`}
                     initial={reduceMotion ? false : { opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: reduceMotion ? 0 : gi * 0.04 }}
@@ -428,10 +492,17 @@ export function ReleaseNotesView({
                           {g.title}
                         </span>
                       )}
-                      {groupBy === 'feature' && (
-                        <h3 className="text-xs font-bold text-foreground md:text-sm">{g.title}</h3>
+                      {groupBy !== 'type' && (
+                        <h3
+                          className={`text-xs font-bold md:text-sm ${
+                            g.key === UNCLASSIFIED_GROUP ? 'text-slate-400' : 'text-foreground'
+                          }`}
+                        >
+                          {g.title}
+                        </h3>
                       )}
                       <span className="text-xs text-slate-500">커밋 {g.items.length}</span>
+                      {g.typeCounts && <TypeMix counts={g.typeCounts} total={g.items.length} />}
                       {g.stat && (
                         <span className="ml-auto flex items-center gap-2 text-xs text-slate-400">
                           태스크 반영 {g.stat.linked}/{g.stat.total}
@@ -449,13 +520,14 @@ export function ReleaseNotesView({
                         <CommitRow
                           key={`${c.repo}:${c.sha}`}
                           commit={c}
-                          showType={groupBy === 'feature'}
+                          showType={groupBy !== 'type'}
                           featureTitle={
                             groupBy === 'type' && c.task
                               ? featureById[c.task.feature_id]?.title
                               : undefined
                           }
                           onOpenTask={onOpenTask}
+                          contentNames={groupBy === 'content' ? contentNameById : undefined}
                         />
                       ))}
                     </ul>
@@ -543,6 +615,17 @@ export function ReleaseNotesView({
           )}
         </div>
       ) : null}
+
+      {changes && (
+        <ContentDictionaryModal
+          open={dictOpen}
+          onClose={() => setDictOpen(false)}
+          boardId={boardId}
+          contents={changes.contents ?? []}
+          suggestions={changes.content_suggestions ?? { tags: [], folders: [] }}
+          onSaved={load}
+        />
+      )}
     </div>
   );
 }
@@ -552,12 +635,17 @@ function CommitRow({
   showType,
   featureTitle,
   onOpenTask,
+  contentNames,
 }: {
   commit: ReleaseCommit;
   showType: boolean;
   featureTitle?: string;
   onOpenTask: (taskId: string) => void;
+  /** 콘텐츠별 보기에서만 — 분류 근거 칩을 붙인다 */
+  contentNames?: Record<string, string>;
 }) {
+  const reason = contentNames ? c.content : null;
+  const altName = reason?.alt_id ? contentNames?.[reason.alt_id] : undefined;
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-1 border-b border-foreground/[0.04] px-4 py-2.5 last:border-b-0 hover:bg-foreground/[0.02]">
       {showType ? (
@@ -592,8 +680,34 @@ function CommitRow({
           <span className="font-mono">{c.short_sha}</span>
         )}
       </span>
-      {(c.task || featureTitle) && (
+      {(c.task || featureTitle || (reason && reason.reason !== 'TASK') || altName) && (
         <span className="col-start-2 col-end-4 flex flex-wrap gap-1.5">
+          {reason && reason.reason !== 'TASK' && (
+            <span
+              title={
+                reason.reason === 'PATH'
+                  ? '바뀐 파일 경로로 분류했어요'
+                  : '커밋 제목의 단어로 분류했어요'
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-dashed border-foreground/20 px-2 text-xs text-slate-400"
+            >
+              {reason.reason === 'PATH' ? (
+                <FolderOpen className="h-3 w-3" />
+              ) : (
+                <Type className="h-3 w-3" />
+              )}
+              <span className="font-mono">{reason.detail}</span>
+            </span>
+          )}
+          {altName && (
+            <span
+              title="태스크 말머리로 분류했지만 바뀐 파일은 다른 콘텐츠 쪽이에요"
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 text-xs text-amber-600 dark:text-amber-400"
+            >
+              <AlertTriangle className="h-3 w-3" />
+              경로는 {altName}
+            </span>
+          )}
           {featureTitle && (
             <span className="rounded-lg border border-foreground/[0.08] px-2 text-xs text-slate-400">
               {featureTitle}
@@ -658,5 +772,131 @@ function EmptyState({
       <p className="mx-auto mt-1 text-xs text-slate-400">{desc}</p>
       {children}
     </motion.div>
+  );
+}
+
+/** 콘텐츠 그룹 헤더의 유형 비율 막대 */
+function TypeMix({
+  counts,
+  total,
+}: {
+  counts: Partial<Record<ReleaseCommitType, number>>;
+  total: number;
+}) {
+  const BAR: Record<ReleaseCommitType, string> = {
+    feat: 'bg-bridge-accent',
+    fix: 'bg-rose-500',
+    style: 'bg-purple-500',
+    perf: 'bg-amber-500',
+    change: 'bg-sky-500',
+    infra: 'bg-teal-500',
+    etc: 'bg-slate-500',
+  };
+  const parts = TYPE_ORDER.filter((t) => counts[t]);
+  return (
+    <span
+      className="ml-auto hidden items-center gap-2 text-xs text-slate-500 sm:flex"
+      title={parts.map((t) => `${TYPE_META[t].label} ${counts[t]}`).join(' · ')}
+    >
+      {parts
+        .slice(0, 3)
+        .map((t) => `${TYPE_META[t].label} ${counts[t]}`)
+        .join(' · ')}
+      <span className="flex h-1.5 w-20 overflow-hidden rounded-full bg-foreground/[0.08]">
+        {parts.map((t) => (
+          <span
+            key={t}
+            className={BAR[t]}
+            style={{ width: `${((counts[t] ?? 0) / total) * 100}%` }}
+          />
+        ))}
+      </span>
+    </span>
+  );
+}
+
+/** 콘텐츠별 보기 위쪽 — 콘텐츠 바로가기, 분류율, 사전 편집 */
+function ContentBar({
+  ratio,
+  auto,
+  empty,
+  filesPending,
+  canEdit,
+  onEdit,
+  groups,
+}: {
+  ratio: number;
+  auto: boolean;
+  empty: boolean;
+  filesPending: number;
+  canEdit: boolean;
+  onEdit: () => void;
+  groups: { key: string; title: string; color: string | null; count: number }[];
+}) {
+  return (
+    <div className="mb-3 space-y-2">
+      {(auto || empty) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-bridge-accent/40 bg-bridge-accent/[0.06] px-3.5 py-2.5 text-xs text-slate-400">
+          <span className="min-w-0 flex-1">
+            {empty
+              ? '콘텐츠 사전이 비어 있어요. 콘텐츠 이름과 별칭(폴더·말머리)을 적으면 커밋을 그 기준으로 나눠요.'
+              : '저장된 콘텐츠 사전이 없어 연결 태스크의 말머리로 임시로 나눴어요. 사전을 다듬으면 파일 경로·제목까지 보고 나눠요.'}
+          </span>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="rounded-lg bg-bridge-accent px-3 py-1 text-xs font-bold text-white"
+            >
+              사전 만들기
+            </button>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {groups.map((g) => (
+          <button
+            key={g.key}
+            type="button"
+            onClick={() =>
+              document
+                .getElementById(`release-group-${g.key}`)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }
+            className="inline-flex items-center gap-1.5 rounded-full border border-foreground/[0.08] px-2.5 py-0.5 text-xs text-foreground transition-colors hover:bg-foreground/5"
+          >
+            {g.color ? (
+              <span className="h-2 w-2 rounded-full" style={{ background: g.color }} />
+            ) : (
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  g.key === BUILD_GROUP ? 'bg-teal-500' : 'border border-dashed border-slate-400'
+                }`}
+              />
+            )}
+            {g.title}
+            <span className="text-slate-500">{g.count}</span>
+          </button>
+        ))}
+        <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">
+          {filesPending > 0 && (
+            <span title="커밋마다 GitHub에서 파일 목록을 받는 중이에요. 새로고침하면 이어서 받아요.">
+              파일 경로 {filesPending}건 받는 중 ·
+            </span>
+          )}
+          분류 <b className="text-teal-600 dark:text-teal-400">{ratio}%</b>
+          {canEdit && !auto && !empty && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-slate-400 transition-colors hover:bg-foreground/5 hover:text-foreground"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              콘텐츠 사전
+            </button>
+          )}
+        </span>
+      </div>
+    </div>
   );
 }

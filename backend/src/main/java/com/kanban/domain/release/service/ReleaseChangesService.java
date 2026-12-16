@@ -6,6 +6,7 @@ import com.kanban.domain.integration.github.service.GithubApiClient;
 import com.kanban.domain.integration.github.service.GithubApiClient.CompareResult;
 import com.kanban.domain.integration.github.service.GithubTargetResolver.CollectionPlan;
 import com.kanban.domain.integration.github.service.GithubTargetResolver.RepoTarget;
+import com.kanban.domain.release.GithubCommitFiles;
 import com.kanban.domain.release.dto.ReleaseDto;
 import com.kanban.domain.release.service.ReleaseSnapshotResolver.FeatureInfo;
 import com.kanban.domain.release.service.ReleaseSnapshotResolver.Snapshot;
@@ -14,6 +15,7 @@ import com.kanban.domain.release.support.CommitClassifier;
 import com.kanban.domain.release.support.CommitTaskLinker;
 import com.kanban.domain.release.support.CommitTaskLinker.Link;
 import com.kanban.domain.release.support.CommitTaskLinker.TaskInfo;
+import com.kanban.domain.release.support.ContentClassifier;
 import com.kanban.domain.release.support.VersionOrder;
 import com.kanban.domain.release.support.VersionRefs;
 import com.kanban.domain.release.support.VersionRefs.Ref;
@@ -65,6 +67,7 @@ public class ReleaseChangesService {
     private final BoardPermissionService boardPermissionService;
     private final ReleaseSnapshotResolver snapshotResolver;
     private final GithubApiClient apiClient;
+    private final CommitFilesLoader filesLoader;
 
     /** 버전 입력 팝오버용 — 연결된 저장소마다 그 이름(버전 번호 또는 직접 적은 브랜치)의 브랜치·태그가 있는지. */
     public ReleaseDto.BranchStatus branchStatus(String boardId, String userId, String branch) {
@@ -111,7 +114,10 @@ public class ReleaseChangesService {
                     List.of(),
                     List.of(),
                     List.of(),
-                    new ReleaseDto.Check(snap.milestoneTasks().size(), 0, 0, List.of(), 0));
+                    new ReleaseDto.Check(snap.milestoneTasks().size(), 0, 0, List.of(), 0),
+                    snap.contents(),
+                    new ReleaseDto.ContentSuggestions(List.of(), List.of()),
+                    0);
         }
 
         List<ReleaseDto.RepoRange> ranges = new ArrayList<>();
@@ -126,7 +132,7 @@ public class ReleaseChangesService {
         String status = anyBranch ? STATUS_BRANCH : STATUS_PLANNED;
 
         CommitTaskLinker linker = new CommitTaskLinker(snap.boardTasks(), snap.milestoneTasks());
-        List<ReleaseDto.Commit> commits = new ArrayList<>();
+        List<Kept> kept = new ArrayList<>();
         for (GithubCommit c : collected) {
             CommitClassifier.Result cls = CommitClassifier.classify(c.subject());
             Link link = linker.link(c.message(), cls.subject());
@@ -135,11 +141,81 @@ public class ReleaseChangesService {
                     && (link == null || !target.milestoneId().equals(link.task().milestoneId()))) {
                 continue;
             }
-            commits.add(toDto(c, cls, link, snap.memberNameByLogin()));
+            kept.add(new Kept(c, cls, link));
         }
 
+        // 콘텐츠별 분류 — 사전이 비어 있으면 연결 태스크의 말머리로 임시 사전을 만든다
+        List<ReleaseDto.Content> contents = snap.contents().isEmpty() ? autoContents(kept) : snap.contents();
+        ContentClassifier classifier = new ContentClassifier(contents.stream()
+                .map(c -> new ContentClassifier.Entry(c.id(), c.name(), c.aliases()))
+                .toList());
+        CommitFilesLoader.Result files = filesLoader.load(
+                snap.plan().installationId(), kept.stream().map(Kept::commit).toList());
+
+        List<ReleaseDto.Commit> commits = new ArrayList<>();
+        List<String> taskTitles = new ArrayList<>();
+        List<List<String>> unclassifiedFiles = new ArrayList<>();
+        for (Kept k : kept) {
+            List<String> paths = files.files()
+                    .getOrDefault(
+                            GithubCommitFiles.key(
+                                    k.commit().repoFullName(), k.commit().sha()),
+                            List.of());
+            String taskTitle = k.link() != null ? k.link().task().title() : null;
+            ContentClassifier.Match m = classifier.classify(new ContentClassifier.Input(
+                    k.cls().subject(),
+                    k.cls().scope(),
+                    k.link() != null ? k.link().task().key() : null,
+                    taskTitle,
+                    paths));
+            if (taskTitle != null) {
+                taskTitles.add(taskTitle);
+            }
+            if (m == null) {
+                unclassifiedFiles.add(paths);
+            }
+            ReleaseDto.ContentMatch content =
+                    m == null ? null : new ReleaseDto.ContentMatch(m.id(), m.reason(), m.detail(), m.altId());
+            commits.add(toDto(k.commit(), k.cls(), k.link(), snap.memberNameByLogin(), content));
+        }
+        ReleaseDto.ContentSuggestions suggestions = new ReleaseDto.ContentSuggestions(
+                toSuggestions(classifier.suggestTags(taskTitles)),
+                toSuggestions(classifier.suggestFolders(unclassifiedFiles)));
+
         return new ReleaseDto.Changes(
-                versionDto, status, ranges, commits, featureStats(snap, commits), check(snap, commits));
+                versionDto,
+                status,
+                ranges,
+                commits,
+                featureStats(snap, commits),
+                check(snap, commits),
+                contents,
+                suggestions,
+                files.pending());
+    }
+
+    private record Kept(GithubCommit commit, CommitClassifier.Result cls, Link link) {}
+
+    /** 사전이 없을 때 — 연결된 태스크 말머리 하나하나를 콘텐츠로 (커밋 많은 순). */
+    private static List<ReleaseDto.Content> autoContents(List<Kept> kept) {
+        Map<String, Integer> count = new LinkedHashMap<>();
+        for (Kept k : kept) {
+            if (k.link() != null) {
+                for (String tag : ContentClassifier.tags(k.link().task().title())) {
+                    count.merge(tag, 1, Integer::sum);
+                }
+            }
+        }
+        return count.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .map(e -> new ReleaseDto.Content("auto:" + e.getKey(), e.getKey(), null, List.of(), true))
+                .toList();
+    }
+
+    private static List<ReleaseDto.ContentSuggestion> toSuggestions(List<ContentClassifier.Suggestion> list) {
+        return list.stream()
+                .map(x -> new ReleaseDto.ContentSuggestion(x.name(), x.count()))
+                .toList();
     }
 
     private record RepoOutcome(ReleaseDto.RepoRange range, List<GithubCommit> commits) {}
@@ -240,7 +316,12 @@ public class ReleaseChangesService {
         return best;
     }
 
-    private ReleaseDto.Commit toDto(GithubCommit c, CommitClassifier.Result cls, Link link, Map<String, String> names) {
+    private ReleaseDto.Commit toDto(
+            GithubCommit c,
+            CommitClassifier.Result cls,
+            Link link,
+            Map<String, String> names,
+            ReleaseDto.ContentMatch content) {
         String author = c.displayAuthor();
         if (c.authorLogin() != null) {
             author = names.getOrDefault(c.authorLogin().toLowerCase(Locale.ROOT), author);
@@ -263,7 +344,8 @@ public class ReleaseChangesService {
                 author,
                 c.committedAt() != null ? c.committedAt().toString() : null,
                 c.htmlUrl(),
-                task);
+                task,
+                content);
     }
 
     private List<ReleaseDto.FeatureStat> featureStats(Snapshot snap, List<ReleaseDto.Commit> commits) {
